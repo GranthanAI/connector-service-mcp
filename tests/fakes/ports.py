@@ -1,0 +1,481 @@
+"""In-memory implementations of the repository, unit-of-work, cache, lock, limiter and state-store ports.
+
+They behave like the real adapters in the ways later unit tests rely on (tests/unit/app/test_fakes_parity.py runs
+the same scenarios against both): one live connection per (user, app) raising AlreadyConnected, single-use OAuth
+state, a unit of work that keeps its changes only on commit, generation-based tool caches, token-checked locks.
+"""
+
+import asyncio
+import copy
+import hashlib
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from types import TracebackType
+from typing import Any, Self
+from uuid import UUID
+
+from connector.app.records import (
+    ActionRecord,
+    ConnectionEventRecord,
+    ConnectionRecord,
+    CredentialRecord,
+    ExposedTool,
+    IdemBegin,
+    IdemInProgress,
+    IdemMismatch,
+    IdemNew,
+    IdemReplay,
+    JobRecord,
+    JobStatus,
+    OAuthClientRecord,
+    OAuthStatePayload,
+    OutboxRecord,
+    OutboxRow,
+    RateDecision,
+    RemoteTool,
+    Sealed,
+)
+from connector.domain.connection import ConnStatus
+from connector.domain.errors import AlreadyConnected, DecryptError
+from tests.support.clock import FrozenClock
+
+
+@dataclass
+class FakeState:
+    connections: dict[UUID, ConnectionRecord] = field(default_factory=dict)
+    credentials: dict[UUID, CredentialRecord] = field(default_factory=dict)
+    oauth_clients: dict[str, OAuthClientRecord] = field(default_factory=dict)
+    events: list[ConnectionEventRecord] = field(default_factory=list)
+    actions: dict[UUID, ActionRecord] = field(default_factory=dict)
+    outbox: list[tuple[int, OutboxRecord, datetime | None]] = field(default_factory=list)
+    outbox_seq: int = 0
+    inbox: set[tuple[str, str]] = field(default_factory=set)
+    idempotency: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+    jobs: dict[int, JobRecord] = field(default_factory=dict)
+    job_seq: int = 0
+
+
+class FakeConnectionRepo:
+    def __init__(self, s: FakeState) -> None:
+        self._s = s
+
+    async def get(self, conn_id: UUID, *, for_update: bool = False) -> ConnectionRecord | None:
+        return self._s.connections.get(conn_id)
+
+    async def get_live(self, user_id: UUID, app_id: str) -> ConnectionRecord | None:
+        for c in self._s.connections.values():
+            if c.user_id == user_id and c.app_id == app_id and c.status is not ConnStatus.REVOKED:
+                return c
+        return None
+
+    async def list_for_user(self, user_id: UUID, *, live_only: bool) -> list[ConnectionRecord]:
+        rows = [
+            c
+            for c in self._s.connections.values()
+            if c.user_id == user_id and (not live_only or c.status is not ConnStatus.REVOKED)
+        ]
+        return sorted(rows, key=lambda c: (c.created_at, c.id))
+
+    async def insert(self, rec: ConnectionRecord) -> None:
+        if rec.status is not ConnStatus.REVOKED and await self.get_live(rec.user_id, rec.app_id):
+            raise AlreadyConnected("a live connection to this app already exists")
+        self._s.connections[rec.id] = rec
+
+    async def update_status(self, conn_id: UUID, status: ConnStatus, at: datetime) -> None:
+        c = self._s.connections[conn_id]
+        self._s.connections[conn_id] = replace(
+            c,
+            status=status,
+            needs_reauth_since=at if status is ConnStatus.NEEDS_REAUTH else None,
+            revoked_at=at if status is ConnStatus.REVOKED else None,
+        )
+
+    async def update_account(
+        self, conn_id: UUID, label: str | None, ref: str | None, scopes: str | None
+    ) -> None:
+        c = self._s.connections[conn_id]
+        self._s.connections[conn_id] = replace(
+            c, account_label=label, account_ref=ref, scopes=scopes
+        )
+
+    async def touch(self, conn_ids: Sequence[UUID], at: datetime) -> None:
+        for cid in conn_ids:
+            if cid in self._s.connections:
+                self._s.connections[cid] = replace(self._s.connections[cid], last_used_at=at)
+
+
+class FakeCredentialRepo:
+    def __init__(self, s: FakeState) -> None:
+        self._s = s
+
+    async def get(self, conn_id: UUID, *, for_update: bool = False) -> CredentialRecord | None:
+        return self._s.credentials.get(conn_id)
+
+    async def upsert(self, rec: CredentialRecord) -> None:
+        self._s.credentials[rec.connection_id] = rec
+
+    async def delete(self, conn_id: UUID) -> None:
+        self._s.credentials.pop(conn_id, None)
+
+    async def iter_by_key(self, key_id: str, batch: int) -> AsyncIterator[list[CredentialRecord]]:
+        last: UUID | None = None
+        while True:
+            rows = sorted(
+                (
+                    c
+                    for c in self._s.credentials.values()
+                    if c.key_id == key_id and (last is None or c.connection_id > last)
+                ),
+                key=lambda c: c.connection_id,
+            )[:batch]
+            if not rows:
+                return
+            yield rows
+            last = rows[-1].connection_id
+
+
+class FakeOAuthClientRepo:
+    def __init__(self, s: FakeState) -> None:
+        self._s = s
+
+    async def get(self, app_id: str) -> OAuthClientRecord | None:
+        return self._s.oauth_clients.get(app_id)
+
+    async def upsert(self, rec: OAuthClientRecord) -> None:
+        self._s.oauth_clients[rec.app_id] = rec
+
+    async def iter_by_key(self, key_id: str, batch: int) -> AsyncIterator[list[OAuthClientRecord]]:
+        rows = sorted(
+            (
+                c
+                for c in self._s.oauth_clients.values()
+                if c.client_secret and c.client_secret.key_id == key_id
+            ),
+            key=lambda c: c.app_id,
+        )
+        for i in range(0, len(rows), batch):
+            yield rows[i : i + batch]
+
+
+class FakeConnectionEventRepo:
+    def __init__(self, s: FakeState) -> None:
+        self._s = s
+
+    async def insert(self, rec: ConnectionEventRecord) -> None:
+        self._s.events.append(rec)
+
+    async def list_for_connection(self, conn_id: UUID, limit: int) -> list[ConnectionEventRecord]:
+        rows = [e for e in self._s.events if e.connection_id == conn_id]
+        return sorted(rows, key=lambda e: (e.at, e.id), reverse=True)[:limit]
+
+
+class FakeActionRepo:
+    def __init__(self, s: FakeState) -> None:
+        self._s = s
+
+    async def insert(self, rec: ActionRecord) -> None:
+        self._s.actions[rec.id] = rec
+
+    async def get(self, action_id: UUID, *, for_update: bool = False) -> ActionRecord | None:
+        return self._s.actions.get(action_id)
+
+    async def update(self, rec: ActionRecord) -> None:
+        self._s.actions[rec.id] = rec
+
+
+class FakeOutbox:
+    def __init__(self, s: FakeState) -> None:
+        self._s = s
+
+    async def add(self, rec: OutboxRecord) -> None:
+        self._s.outbox_seq += 1
+        self._s.outbox.append((self._s.outbox_seq, rec, None))
+
+    async def fetch_unpublished(self, limit: int) -> list[OutboxRow]:
+        return [OutboxRow(i, r) for i, r, published in self._s.outbox if published is None][:limit]
+
+    async def mark_published(self, ids: Sequence[int], at: datetime) -> None:
+        self._s.outbox = [(i, r, at if i in ids else p) for i, r, p in self._s.outbox]
+
+
+class FakeInbox:
+    def __init__(self, s: FakeState) -> None:
+        self._s = s
+
+    async def claim(self, consumer: str, event_id: str) -> bool:
+        if (consumer, event_id) in self._s.inbox:
+            return False
+        self._s.inbox.add((consumer, event_id))
+        return True
+
+
+class FakeIdempotency:
+    def __init__(self, s: FakeState) -> None:
+        self._s = s
+
+    async def begin(
+        self, scope: str, key: str, request_hash: str, now: datetime, lock_seconds: int
+    ) -> IdemBegin:
+        row = self._s.idempotency.get((scope, key))
+        locked_until = now + timedelta(seconds=lock_seconds)
+        if row is None:
+            self._s.idempotency[(scope, key)] = {
+                "hash": request_hash, "status": None, "response": None, "locked_until": locked_until, "created_at": now,
+            }  # fmt: skip
+            return IdemNew()
+        if row["hash"] != request_hash:
+            return IdemMismatch()
+        if row["status"] is not None:
+            return IdemReplay(row["status"], row["response"] or {})
+        if row["locked_until"] is not None and row["locked_until"] > now:
+            return IdemInProgress()
+        row["locked_until"] = locked_until
+        return IdemNew()
+
+    async def complete(
+        self, scope: str, key: str, status_code: int, response: Mapping[str, Any]
+    ) -> None:
+        row = self._s.idempotency[(scope, key)]
+        row.update(status=status_code, response=dict(response), locked_until=None)
+
+    async def delete_older_than(self, cutoff: datetime) -> int:
+        old = [k for k, v in self._s.idempotency.items() if v["created_at"] < cutoff]
+        for k in old:
+            del self._s.idempotency[k]
+        return len(old)
+
+
+class FakeJobs:
+    def __init__(self, s: FakeState) -> None:
+        self._s = s
+
+    async def enqueue(
+        self,
+        kind: str,
+        payload: Mapping[str, Any],
+        run_at: datetime,
+        *,
+        dedupe_key: str | None = None,
+        payload_sealed: Sealed | None = None,
+        max_attempts: int = 10,
+    ) -> bool:
+        if dedupe_key is not None and any(
+            j.dedupe_key == dedupe_key for j in self._s.jobs.values()
+        ):
+            return False
+        self._s.job_seq += 1
+        self._s.jobs[self._s.job_seq] = JobRecord(
+            id=self._s.job_seq, kind=kind, payload=dict(payload), run_at=run_at, status=JobStatus.QUEUED,
+            attempts=0, max_attempts=max_attempts, dedupe_key=dedupe_key, payload_sealed=payload_sealed,
+        )  # fmt: skip
+        return True
+
+    async def claim(self, limit: int, now: datetime, lock_seconds: int) -> list[JobRecord]:
+        due = sorted(
+            (
+                j
+                for j in self._s.jobs.values()
+                if (j.status is JobStatus.QUEUED and j.run_at <= now)
+                or (
+                    j.status is JobStatus.RUNNING
+                    and j.locked_until is not None
+                    and j.locked_until < now
+                )
+            ),
+            key=lambda j: (j.run_at, j.id),
+        )[:limit]
+        claimed = []
+        for j in due:
+            j2 = replace(
+                j,
+                status=JobStatus.RUNNING,
+                attempts=j.attempts + 1,
+                locked_until=now + timedelta(seconds=lock_seconds),
+            )
+            self._s.jobs[j.id] = j2
+            claimed.append(j2)
+        return claimed
+
+    async def complete(self, job_id: int) -> None:
+        self._s.jobs[job_id] = replace(
+            self._s.jobs[job_id], status=JobStatus.DONE, locked_until=None
+        )
+
+    async def retry_or_die(self, job_id: int, error: str, retry_at: datetime) -> None:
+        j = self._s.jobs[job_id]
+        if j.attempts >= j.max_attempts:
+            self._s.jobs[job_id] = replace(
+                j, status=JobStatus.DEAD, locked_until=None, last_error=error[:500]
+            )
+        else:
+            self._s.jobs[job_id] = replace(
+                j,
+                status=JobStatus.QUEUED,
+                run_at=retry_at,
+                locked_until=None,
+                last_error=error[:500],
+            )
+
+    async def clear_payload(self, job_id: int) -> None:
+        self._s.jobs[job_id] = replace(self._s.jobs[job_id], payload={}, payload_sealed=None)
+
+
+class FakeUnitOfWork:
+    """Works on a copy of the store; the copy replaces the store only on commit()."""
+
+    def __init__(self, store: FakeState) -> None:
+        self._store = store
+        self._work: FakeState | None = None
+
+    async def __aenter__(self) -> Self:
+        self._work = copy.deepcopy(self._store)
+        s = self._work
+        self.connections = FakeConnectionRepo(s)
+        self.credentials = FakeCredentialRepo(s)
+        self.oauth_clients = FakeOAuthClientRepo(s)
+        self.conn_events = FakeConnectionEventRepo(s)
+        self.actions = FakeActionRepo(s)
+        self.outbox = FakeOutbox(s)
+        self.inbox = FakeInbox(s)
+        self.idempotency = FakeIdempotency(s)
+        self.jobs = FakeJobs(s)
+        return self
+
+    async def commit(self) -> None:
+        assert self._work is not None
+        for name in FakeState.__dataclass_fields__:
+            setattr(self._store, name, getattr(self._work, name))
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self._work = None
+
+
+def make_uow_factory(store: FakeState) -> Any:
+    return lambda: FakeUnitOfWork(store)
+
+
+class FakeOAuthStateStore:
+    """Single use (like GETDEL) and expiring, measured by a FrozenClock."""
+
+    def __init__(self, clock: FrozenClock) -> None:
+        self._clock = clock
+        self._items: dict[str, tuple[OAuthStatePayload, datetime]] = {}
+
+    async def put(self, digest: str, payload: OAuthStatePayload, ttl_s: int) -> None:
+        self._items[digest] = (payload, self._clock.now() + timedelta(seconds=ttl_s))
+
+    async def take(self, digest: str) -> OAuthStatePayload | None:
+        item = self._items.pop(digest, None)
+        if item is None or item[1] <= self._clock.now():
+            return None
+        return item[0]
+
+
+class FakeToolCache:
+    def __init__(self) -> None:
+        self._gen: dict[UUID, int] = {}
+        self._user: dict[tuple[UUID, int], list[ExposedTool]] = {}
+        self._remote: dict[tuple[UUID, str], list[RemoteTool]] = {}
+
+    async def generation(self, user_id: UUID) -> int:
+        return self._gen.get(user_id, 0)
+
+    async def get_user_tools(self, user_id: UUID) -> list[ExposedTool] | None:
+        return self._user.get((user_id, self._gen.get(user_id, 0)))
+
+    async def set_user_tools(
+        self, user_id: UUID, tools: list[ExposedTool], ttl_s: int, *, generation: int | None = None
+    ) -> None:
+        gen = self._gen.get(user_id, 0) if generation is None else generation
+        self._user[(user_id, gen)] = list(tools)
+
+    async def get_remote_tools(
+        self, conn_id: UUID, catalog_version: str
+    ) -> list[RemoteTool] | None:
+        return self._remote.get((conn_id, catalog_version))
+
+    async def set_remote_tools(
+        self, conn_id: UUID, catalog_version: str, tools: list[RemoteTool]
+    ) -> None:
+        self._remote[(conn_id, catalog_version)] = list(tools)
+
+    async def bump_user_generation(self, user_id: UUID) -> None:
+        self._gen[user_id] = self._gen.get(user_id, 0) + 1
+
+
+class FakeLock:
+    """One holder per key; a second caller waits up to wait_ms, then gets False."""
+
+    def __init__(self) -> None:
+        self._held: set[str] = set()
+
+    @asynccontextmanager
+    async def hold(self, key: str, ttl_ms: int, wait_ms: int) -> AsyncIterator[bool]:
+        waited = 0.0
+        while key in self._held and waited < wait_ms:
+            await asyncio.sleep(0.005)
+            waited += 5
+        got = key not in self._held
+        if got:
+            self._held.add(key)
+        try:
+            yield got
+        finally:
+            if got:
+                self._held.discard(key)
+
+
+class FakeRateLimiter:
+    """`limits[bucket]` calls are allowed per key, then refused with retry_after_s=1."""
+
+    def __init__(self, limits: Mapping[str, int] | None = None) -> None:
+        self._limits = dict(limits or {})
+        self._used: dict[tuple[str, str], int] = {}
+
+    async def take(self, bucket: str, key: str) -> RateDecision:
+        used = self._used.get((bucket, key), 0)
+        if used >= self._limits.get(bucket, 10**9):
+            return RateDecision(False, 1.0)
+        self._used[(bucket, key)] = used + 1
+        return RateDecision(True)
+
+
+class FakeConcurrencyLimiter:
+    def __init__(self) -> None:
+        self._open: dict[str, int] = {}
+
+    @asynccontextmanager
+    async def slot(self, key: str, limit: int, ttl_ms: int) -> AsyncIterator[bool]:
+        got = self._open.get(key, 0) < limit
+        if got:
+            self._open[key] = self._open.get(key, 0) + 1
+        try:
+            yield got
+        finally:
+            if got:
+                self._open[key] -= 1
+
+
+class FakeCipher:
+    """Not secure: seals as sha256(aad)[:8] + plaintext, so a wrong AAD or key id fails like the real cipher."""
+
+    def __init__(self, key_id: str = "fake1") -> None:
+        self._key_id = key_id
+
+    def current_key_id(self) -> str:
+        return self._key_id
+
+    def encrypt(self, plaintext: bytes, aad: bytes) -> Sealed:
+        return Sealed(self._key_id, hashlib.sha256(aad).digest()[:8] + plaintext)
+
+    def decrypt(self, sealed: Sealed, aad: bytes) -> bytes:
+        if sealed.key_id != self._key_id or sealed.blob[:8] != hashlib.sha256(aad).digest()[:8]:
+            raise DecryptError("cannot decrypt")
+        return sealed.blob[8:]

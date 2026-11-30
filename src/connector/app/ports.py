@@ -163,15 +163,24 @@ class UnitOfWork(Protocol):
     Lock order wherever more than one row is locked: connections, then credentials, then pending_actions.
     """
 
-    connections: ConnectionRepo
-    credentials: CredentialRepo
-    oauth_clients: OAuthClientRepo
-    conn_events: ConnectionEventRepo
-    actions: ActionRepo
-    outbox: OutboxRepo
-    inbox: InboxRepo
-    idempotency: IdempotencyRepo
-    jobs: JobRepo
+    @property
+    def connections(self) -> ConnectionRepo: ...
+    @property
+    def credentials(self) -> CredentialRepo: ...
+    @property
+    def oauth_clients(self) -> OAuthClientRepo: ...
+    @property
+    def conn_events(self) -> ConnectionEventRepo: ...
+    @property
+    def actions(self) -> ActionRepo: ...
+    @property
+    def outbox(self) -> OutboxRepo: ...
+    @property
+    def inbox(self) -> InboxRepo: ...
+    @property
+    def idempotency(self) -> IdempotencyRepo: ...
+    @property
+    def jobs(self) -> JobRepo: ...
 
     async def __aenter__(self) -> Self: ...
     async def __aexit__(

@@ -1,7 +1,7 @@
 """Fixtures for tests that use the shared dev Postgres and Valkey with throwaway names."""
 
 import asyncio
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 
 import pytest
 import pytest_asyncio
@@ -33,19 +33,21 @@ def migrated_db(pg_server: infra.PgServer) -> Iterator[infra.TestDatabase]:
         _run(lambda: infra.drop_database(db))
 
 
-@pytest.fixture
-def fresh_db(pg_server: infra.PgServer) -> Iterator[Callable[[], infra.TestDatabase]]:
-    """A factory for databases that tests may migrate up and down; every one is dropped in teardown."""
+@pytest_asyncio.fixture
+async def fresh_db(
+    pg_server: infra.PgServer,
+) -> AsyncIterator[Callable[[], Awaitable[infra.TestDatabase]]]:
+    """An async factory for databases that tests may migrate up and down; every one is dropped in teardown."""
     made: list[infra.TestDatabase] = []
 
-    def make() -> infra.TestDatabase:
-        db = _run(lambda: infra.create_database(pg_server, infra.new_run_id()))
+    async def make() -> infra.TestDatabase:
+        db = await infra.create_database(pg_server, infra.new_run_id())
         made.append(db)
         return db
 
     yield make
     for db in made:
-        _run(lambda db=db: infra.drop_database(db))  # type: ignore[misc]
+        await infra.drop_database(db)
 
 
 @pytest_asyncio.fixture
