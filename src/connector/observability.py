@@ -104,3 +104,9 @@ OUTBOX_LAG_SECONDS = Gauge(
 CONSUMER_LAG = Gauge(
     "consumer_lag", "Messages behind on a consumed topic", ["topic"], multiprocess_mode="livemax"
 )
+
+VALKEY_ERRORS = Counter(
+    "connector_valkey_errors_total",
+    "Valkey calls that failed; limits fail open and caches are skipped (alert on a sustained rate)",
+    ["component"],
+)

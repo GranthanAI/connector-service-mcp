@@ -198,7 +198,16 @@ class OAuthStateStore(Protocol):
 
 class ToolCache(Protocol):
     async def get_user_tools(self, user_id: UUID) -> list[ExposedTool] | None: ...
-    async def set_user_tools(self, user_id: UUID, tools: list[ExposedTool], ttl_s: int) -> None: ...
+    async def generation(self, user_id: UUID) -> int:
+        """The user's current tool-list generation (0 when none). Read it BEFORE computing a list."""
+        ...
+
+    async def set_user_tools(
+        self, user_id: UUID, tools: list[ExposedTool], ttl_s: int, *, generation: int | None = None
+    ) -> None:
+        """Store under `generation` (as read before computing), so a bump in between makes the entry unreachable."""
+        ...
+
     async def get_remote_tools(
         self, conn_id: UUID, catalog_version: str
     ) -> list[RemoteTool] | None: ...
