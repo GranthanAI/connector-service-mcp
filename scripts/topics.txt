@@ -1,3 +1,4 @@
+# produced by connector-service (make topics creates these)
 connector.connected
 connector.disconnected
 connector.needs_reauth

@@ -1,0 +1,456 @@
+{
+  "connector.action.decided": {
+    "additionalProperties": false,
+    "properties": {
+      "action_id": {
+        "format": "uuid",
+        "title": "Action Id",
+        "type": "string"
+      },
+      "app_id": {
+        "title": "App Id",
+        "type": "string"
+      },
+      "correlation_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Correlation Id"
+      },
+      "event_id": {
+        "format": "uuid",
+        "title": "Event Id",
+        "type": "string"
+      },
+      "event_type": {
+        "const": "connector.action.decided",
+        "default": "connector.action.decided",
+        "title": "Event Type",
+        "type": "string"
+      },
+      "occurred_at": {
+        "format": "date-time",
+        "title": "Occurred At",
+        "type": "string"
+      },
+      "producer": {
+        "const": "connector-service",
+        "default": "connector-service",
+        "title": "Producer",
+        "type": "string"
+      },
+      "schema_version": {
+        "const": "1.0",
+        "default": "1.0",
+        "title": "Schema Version",
+        "type": "string"
+      },
+      "status": {
+        "title": "Status",
+        "type": "string"
+      },
+      "tool": {
+        "title": "Tool",
+        "type": "string"
+      },
+      "user_id": {
+        "format": "uuid",
+        "title": "User Id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "event_id",
+      "occurred_at",
+      "user_id",
+      "action_id",
+      "app_id",
+      "tool",
+      "status"
+    ],
+    "title": "ConnectorActionDecided",
+    "type": "object"
+  },
+  "connector.connected": {
+    "additionalProperties": false,
+    "properties": {
+      "app_id": {
+        "title": "App Id",
+        "type": "string"
+      },
+      "connection_id": {
+        "format": "uuid",
+        "title": "Connection Id",
+        "type": "string"
+      },
+      "correlation_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Correlation Id"
+      },
+      "event_id": {
+        "format": "uuid",
+        "title": "Event Id",
+        "type": "string"
+      },
+      "event_type": {
+        "const": "connector.connected",
+        "default": "connector.connected",
+        "title": "Event Type",
+        "type": "string"
+      },
+      "occurred_at": {
+        "format": "date-time",
+        "title": "Occurred At",
+        "type": "string"
+      },
+      "producer": {
+        "const": "connector-service",
+        "default": "connector-service",
+        "title": "Producer",
+        "type": "string"
+      },
+      "reconnect": {
+        "title": "Reconnect",
+        "type": "boolean"
+      },
+      "schema_version": {
+        "const": "1.0",
+        "default": "1.0",
+        "title": "Schema Version",
+        "type": "string"
+      },
+      "user_id": {
+        "format": "uuid",
+        "title": "User Id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "event_id",
+      "occurred_at",
+      "user_id",
+      "app_id",
+      "connection_id",
+      "reconnect"
+    ],
+    "title": "ConnectorConnected",
+    "type": "object"
+  },
+  "connector.disconnected": {
+    "additionalProperties": false,
+    "properties": {
+      "app_id": {
+        "title": "App Id",
+        "type": "string"
+      },
+      "connection_id": {
+        "format": "uuid",
+        "title": "Connection Id",
+        "type": "string"
+      },
+      "correlation_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Correlation Id"
+      },
+      "event_id": {
+        "format": "uuid",
+        "title": "Event Id",
+        "type": "string"
+      },
+      "event_type": {
+        "const": "connector.disconnected",
+        "default": "connector.disconnected",
+        "title": "Event Type",
+        "type": "string"
+      },
+      "occurred_at": {
+        "format": "date-time",
+        "title": "Occurred At",
+        "type": "string"
+      },
+      "producer": {
+        "const": "connector-service",
+        "default": "connector-service",
+        "title": "Producer",
+        "type": "string"
+      },
+      "reason": {
+        "enum": [
+          "user",
+          "purge",
+          "limit"
+        ],
+        "title": "Reason",
+        "type": "string"
+      },
+      "schema_version": {
+        "const": "1.0",
+        "default": "1.0",
+        "title": "Schema Version",
+        "type": "string"
+      },
+      "user_id": {
+        "format": "uuid",
+        "title": "User Id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "event_id",
+      "occurred_at",
+      "user_id",
+      "app_id",
+      "connection_id",
+      "reason"
+    ],
+    "title": "ConnectorDisconnected",
+    "type": "object"
+  },
+  "connector.needs_reauth": {
+    "additionalProperties": false,
+    "properties": {
+      "app_id": {
+        "title": "App Id",
+        "type": "string"
+      },
+      "connection_id": {
+        "format": "uuid",
+        "title": "Connection Id",
+        "type": "string"
+      },
+      "correlation_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Correlation Id"
+      },
+      "event_id": {
+        "format": "uuid",
+        "title": "Event Id",
+        "type": "string"
+      },
+      "event_type": {
+        "const": "connector.needs_reauth",
+        "default": "connector.needs_reauth",
+        "title": "Event Type",
+        "type": "string"
+      },
+      "occurred_at": {
+        "format": "date-time",
+        "title": "Occurred At",
+        "type": "string"
+      },
+      "producer": {
+        "const": "connector-service",
+        "default": "connector-service",
+        "title": "Producer",
+        "type": "string"
+      },
+      "reason": {
+        "title": "Reason",
+        "type": "string"
+      },
+      "schema_version": {
+        "const": "1.0",
+        "default": "1.0",
+        "title": "Schema Version",
+        "type": "string"
+      },
+      "user_id": {
+        "format": "uuid",
+        "title": "User Id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "event_id",
+      "occurred_at",
+      "user_id",
+      "app_id",
+      "connection_id",
+      "reason"
+    ],
+    "title": "ConnectorNeedsReauth",
+    "type": "object"
+  },
+  "connector.tool.called": {
+    "additionalProperties": false,
+    "properties": {
+      "app_id": {
+        "title": "App Id",
+        "type": "string"
+      },
+      "correlation_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Correlation Id"
+      },
+      "event_id": {
+        "format": "uuid",
+        "title": "Event Id",
+        "type": "string"
+      },
+      "event_type": {
+        "const": "connector.tool.called",
+        "default": "connector.tool.called",
+        "title": "Event Type",
+        "type": "string"
+      },
+      "latency_ms": {
+        "title": "Latency Ms",
+        "type": "integer"
+      },
+      "occurred_at": {
+        "format": "date-time",
+        "title": "Occurred At",
+        "type": "string"
+      },
+      "producer": {
+        "const": "connector-service",
+        "default": "connector-service",
+        "title": "Producer",
+        "type": "string"
+      },
+      "request_message_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Request Message Id"
+      },
+      "risk": {
+        "enum": [
+          "read",
+          "write"
+        ],
+        "title": "Risk",
+        "type": "string"
+      },
+      "schema_version": {
+        "const": "1.0",
+        "default": "1.0",
+        "title": "Schema Version",
+        "type": "string"
+      },
+      "status": {
+        "title": "Status",
+        "type": "string"
+      },
+      "tool": {
+        "title": "Tool",
+        "type": "string"
+      },
+      "user_id": {
+        "anyOf": [
+          {
+            "format": "uuid",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "User Id"
+      }
+    },
+    "required": [
+      "event_id",
+      "occurred_at",
+      "user_id",
+      "app_id",
+      "tool",
+      "risk",
+      "status",
+      "latency_ms"
+    ],
+    "title": "ConnectorToolCalled",
+    "type": "object"
+  },
+  "user.deleted": {
+    "description": "auth-service's user.deleted (schema 1.0, key = user id). Read leniently: unknown fields are ignored.",
+    "properties": {
+      "event_id": {
+        "title": "Event Id",
+        "type": "string"
+      },
+      "event_type": {
+        "const": "user.deleted",
+        "default": "user.deleted",
+        "title": "Event Type",
+        "type": "string"
+      },
+      "occurred_at": {
+        "anyOf": [
+          {
+            "format": "date-time",
+            "type": "string"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Occurred At"
+      },
+      "schema_version": {
+        "title": "Schema Version",
+        "type": "string"
+      },
+      "user_id": {
+        "format": "uuid",
+        "title": "User Id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "schema_version",
+      "event_id",
+      "user_id"
+    ],
+    "title": "UserDeleted",
+    "type": "object"
+  }
+}

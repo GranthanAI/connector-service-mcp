@@ -22,7 +22,7 @@ MAX_BACKOFF_S = 6 * 3600
 
 def backoff_seconds(attempt: int) -> int:
     """Wait after a failed attempt (1 = the first try): 60, 120, 240 ... capped at 6 h."""
-    return min(BASE_BACKOFF_S * 2 ** max(attempt - 1, 0), MAX_BACKOFF_S)
+    return int(min(BASE_BACKOFF_S * 2 ** max(attempt - 1, 0), MAX_BACKOFF_S))
 
 
 class JobRunner:

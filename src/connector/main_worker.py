@@ -1,18 +1,42 @@
-"""Worker entry point: `python -m connector.main_worker`. Phase 0: starts, logs, waits for a signal, exits 0."""
+"""Worker entry point: `python -m connector.main_worker`.
+
+Runs the outbox relay, the job runner and the scheduler until SIGTERM or SIGINT, then stops them (within 20 s) and
+closes the container. The API process does not start any of these.
+"""
 
 import asyncio
 import signal
 
 import structlog
 
-from connector.observability import configure_logging
+from connector.jobs.handlers import MAX_ATTEMPTS, load_all
+from connector.jobs.runner import JobRunner
+from connector.jobs.scheduler import Scheduler
+from connector.observability import configure_logging, init_sentry
 from connector.settings import get_settings
+from connector.wiring import build_container
+
+STOP_TIMEOUT_S = 20.0
 
 
 async def run() -> int:
-    get_settings()  # fail fast on an unsafe production configuration
+    settings = get_settings()  # fail fast on an unsafe production configuration
     configure_logging()
+    init_sentry(settings.SENTRY_DSN, settings.ENV)
     log = structlog.get_logger("connector.worker")
+    container = build_container(settings)
+
+    from connector.adapters.kafka.outbox_relay import OutboxRelay
+
+    relay = OutboxRelay(container.uow_factory, container.producer, container.clock)
+    runner = JobRunner(container.uow_factory, container.clock, container.cipher, load_all())
+    scheduler = Scheduler(
+        container.uow_factory,
+        container.clock,
+        [],
+        max_attempts=lambda kind: MAX_ATTEMPTS.get(kind, 10),
+    )
+
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -20,9 +44,21 @@ async def run() -> int:
             loop.add_signal_handler(sig, stop.set)
         except NotImplementedError:  # Windows event loops have no add_signal_handler
             signal.signal(sig, lambda *_: loop.call_soon_threadsafe(stop.set))
-    log.info("worker started, nothing to run until Phase 3")
+
+    tasks = [
+        asyncio.create_task(relay.run(stop), name="outbox-relay"),
+        asyncio.create_task(runner.run(stop), name="job-runner"),
+        asyncio.create_task(scheduler.run(stop), name="scheduler"),
+    ]
+    log.info("worker started", components=[t.get_name() for t in tasks])
     await stop.wait()
     log.info("worker stopping")
+    done, pending = await asyncio.wait(tasks, timeout=STOP_TIMEOUT_S)
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
+    await container.close()
+    log.info("worker stopped", forced=len(pending))
     return 0
 
 

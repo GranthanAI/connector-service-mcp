@@ -1,0 +1,59 @@
+"""Write contracts/internal-api.openapi.json (the /internal/* routes and their models) and contracts/events.schema.json
+(every produced and consumed event). `make contracts`; the contract test fails when the committed files are stale.
+
+    uv run python scripts/gen_contracts.py            # write both files
+    uv run python scripts/gen_contracts.py --check    # exit 1 when a file would change
+"""
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from connector.adapters.kafka.schemas import event_json_schemas
+from connector.api.internal.ping import router as ping_router
+
+ROOT = Path(__file__).resolve().parents[1]
+CONTRACTS = ROOT / "contracts"
+
+
+def internal_openapi() -> dict[str, Any]:
+    from fastapi import FastAPI
+
+    app = FastAPI(title="connector-service internal API", version="1")
+    app.include_router(ping_router, prefix="/internal")
+    spec: dict[str, Any] = app.openapi()
+    spec["paths"] = {p: v for p, v in spec["paths"].items() if p.startswith("/internal/")}
+    return spec
+
+
+def render(obj: Any) -> str:
+    return json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+def expected() -> dict[str, str]:
+    return {
+        "internal-api.openapi.json": render(internal_openapi()),
+        "events.schema.json": render(event_json_schemas()),
+    }
+
+
+def main(check: bool) -> int:
+    CONTRACTS.mkdir(exist_ok=True)
+    stale = []
+    for name, text in expected().items():
+        path = CONTRACTS / name
+        if check:
+            if not path.exists() or path.read_text(encoding="utf-8") != text:
+                stale.append(name)
+        else:
+            path.write_text(text, encoding="utf-8", newline="\n")
+            print(f"wrote contracts/{name}")
+    if stale:
+        print("stale contract files (run `make contracts`): " + ", ".join(stale))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main("--check" in sys.argv))

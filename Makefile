@@ -14,9 +14,9 @@ help:
 	@echo "  make test FILE=tests/unit/test_settings.py - run ONE test file"
 	@echo "  make lint                 - ruff, mypy --strict and import-linter"
 	@echo "  make fmt                  - ruff format and autofix"
-	@echo "  make proto                - generate src/connector/gen from proto/ (Phase 3)"
+	@echo "  make proto                - generate src/connector/gen from proto/"
 	@echo "  make proto-check          - diff proto/ against ../billing-service/proto (when that folder exists)"
-	@echo "  make contracts            - write contracts/*.json (Phase 3)"
+	@echo "  make contracts            - write contracts/*.json"
 	@echo "  make docker-build         - build the image"
 	@echo "  make docker-up            - run connector-api and connector-worker on graphgpt-net"
 	@echo "  make docker-down          - stop them"
@@ -68,7 +68,7 @@ proto-check:
 	uv run python scripts/proto_check.py
 
 contracts:
-	@echo "contracts: generated from Phase 3 (scripts/gen_contracts.py); nothing to do yet"
+	uv run python scripts/gen_contracts.py
 
 docker-build:
 	docker compose build

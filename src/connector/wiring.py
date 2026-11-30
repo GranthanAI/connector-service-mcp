@@ -1,12 +1,18 @@
 """Composition root: the only place that knows which adapter fills which port.
 
-Phase 2 adds the cipher, id generator, unit-of-work factory and the Valkey primitives. Later phases add the use cases.
+Builds the adapters and the use cases once per process. The API process uses the use cases; the worker process uses
+the unit-of-work factory, producer, cipher and the job handlers. Tests build a Container with fakes
+(tests/support/containers.py).
 """
 
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 
 from connector.adapters.clock import SystemClock
+from connector.adapters.kafka.producer import KafkaProducer
+from connector.app.catalog_service import ListApps
+from connector.app.connections import Disconnect, ListConnections
+from connector.app.plan_gate import PlanGate
 from connector.app.ports import (
     Clock,
     ConcurrencyLimiter,
@@ -29,15 +35,20 @@ Closer = Callable[[], Awaitable[None]]
 class Container:
     settings: Settings
     clock: Clock
-    catalog: Catalog | None = None
-    ids: IdGenerator | None = None
-    cipher: SecretCipher | None = None
-    uow_factory: Callable[[], UnitOfWork] | None = None
-    state_store: OAuthStateStore | None = None
-    tool_cache: ToolCache | None = None
-    lock: DistributedLock | None = None
-    rate_limiter: RateLimiter | None = None
-    concurrency: ConcurrencyLimiter | None = None
+    catalog: Catalog
+    ids: IdGenerator
+    cipher: SecretCipher
+    uow_factory: Callable[[], UnitOfWork]
+    state_store: OAuthStateStore
+    tool_cache: ToolCache
+    lock: DistributedLock
+    rate_limiter: RateLimiter
+    concurrency: ConcurrencyLimiter
+    plan_gate: PlanGate
+    producer: KafkaProducer
+    list_apps: ListApps
+    list_connections: ListConnections
+    disconnect: Disconnect
     probes: Mapping[str, Probe] = field(default_factory=dict)
     closers: list[Closer] = field(default_factory=list)
 
@@ -47,6 +58,7 @@ class Container:
 
 
 def build_container(settings: Settings) -> Container:
+    from connector.adapters.billing.grpc_client import BillingGrpcClient
     from connector.adapters.catalog.yaml_loader import load_catalog
     from connector.adapters.crypto.aesgcm_cipher import AesGcmCipher
     from connector.adapters.db.engine import make_engine
@@ -55,6 +67,7 @@ def build_container(settings: Settings) -> Container:
     from connector.adapters.probes import kafka_probe, postgres_probe, valkey_probe
     from connector.adapters.valkey.client import make_client
     from connector.adapters.valkey.keys import KeyBuilder
+    from connector.adapters.valkey.limits_cache import ValkeyLimitsCache
     from connector.adapters.valkey.locks import ValkeyLock
     from connector.adapters.valkey.oauth_state import ValkeyOAuthStateStore
     from connector.adapters.valkey.rate_limit import (
@@ -71,27 +84,42 @@ def build_container(settings: Settings) -> Container:
     engine = make_engine(settings)
     valkey = make_client(settings.VALKEY_URL)
     keys = KeyBuilder()
+    clock = SystemClock()
+    ids = Uuid7Generator()
     buckets = default_buckets(
         settings.RATE_TOOL_CALLS_PER_MIN,
         settings.RATE_CONNECTS_PER_HOUR,
         settings.RATE_TOOL_LISTS_PER_MIN,
     )
+    billing = BillingGrpcClient(settings.BILLING_GRPC_TARGET, settings.CONN_BILLING_TOKEN)
+    plan_gate = PlanGate(billing, ValkeyLimitsCache(valkey, keys))
+    tool_cache = ValkeyToolCache(valkey, keys)
+    producer = KafkaProducer(settings.KAFKA_BOOTSTRAP_SERVERS)
+
+    def uow_factory() -> UnitOfWork:
+        return SqlUnitOfWork(engine)
+
     return Container(
         settings=settings,
-        clock=SystemClock(),
+        clock=clock,
         catalog=catalog,
-        ids=Uuid7Generator(),
+        ids=ids,
         cipher=cipher,
-        uow_factory=lambda: SqlUnitOfWork(engine),
+        uow_factory=uow_factory,
         state_store=ValkeyOAuthStateStore(valkey, keys),
-        tool_cache=ValkeyToolCache(valkey, keys),
+        tool_cache=tool_cache,
         lock=ValkeyLock(valkey),
         rate_limiter=ValkeyRateLimiter(valkey, keys, buckets),
         concurrency=ValkeyConcurrencyLimiter(valkey),
+        plan_gate=plan_gate,
+        producer=producer,
+        list_apps=ListApps(catalog, uow_factory, plan_gate),
+        list_connections=ListConnections(catalog, uow_factory),
+        disconnect=Disconnect(uow_factory, cipher, ids, clock, tool_cache),
         probes={
             "postgres": postgres_probe(engine),
             "valkey": valkey_probe(valkey),
             "kafka": kafka_probe(settings.KAFKA_BOOTSTRAP_SERVERS),
         },
-        closers=[engine.dispose, valkey.aclose],
+        closers=[engine.dispose, valkey.aclose, billing.close, producer.stop],
     )
