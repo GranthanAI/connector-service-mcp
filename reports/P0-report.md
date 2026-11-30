@@ -26,7 +26,7 @@ P0a project setup + docs; P0b layers/contracts; P0c settings, observability, red
 2. DONE: `make db-create` twice: "created", then "already exists".
 3. DONE: `make lint` clean (ruff, mypy --strict, 5 import-linter contracts kept).
 4. DONE: four test files pass.
-5. **PARTIAL:** `make docker-build` and `docker-up` work; connector-api and connector-worker stay up; Postgres and Kafka reach "ok" by container name. **Valkey times out** (`graphgpt-redis` not resolvable from `graphgpt-net`), so `/readyz` is 200 `degraded`, not all ok. I did not change the shared infra. Then `make docker-down` ran.
+5. **DONE after follow-up (see reports/P2-report.md):** originally partial. `make docker-build` and `docker-up` work; connector-api and connector-worker stay up; Postgres and Kafka reach "ok" by container name. **Valkey times out** (`graphgpt-redis` not resolvable from `graphgpt-net`), so `/readyz` is 200 `degraded`, not all ok. I did not change the shared infra. Then `make docker-down` ran.
 6. DONE: no new infra containers.
 7. This report.
 
@@ -46,3 +46,7 @@ Anything after Phase 0. `make db-migrate`, `proto`, `contracts` are stubs until 
 3. Lint and the four test files pass.
 4. Docker image builds and runs; Valkey unreachable because graphgpt-redis is on another network.
 5. Nothing pushed; waiting on the Redis network decision.
+
+
+## Follow-up (added in Phase 2)
+The owner ran `docker network connect graphgpt-net graphgpt-redis`. Re-checked twice (after P0 and during P2): `make docker-up` gives `/readyz` 200 `{"status":"ok","details":{"postgres":"ok","valkey":"ok","kafka":"ok"}}`, connector-worker stays up, `make docker-down` clean. The attachment does not survive recreating the redis container, so add `graphgpt-net` to that container's compose file.
