@@ -1,0 +1,69 @@
+# The apps and tools connector-service may use (docs/hld.md "Catalogue", docs/lld.md 6.1).
+# Validated against config/catalog.schema.json at start; a bad catalogue stops the service.
+# A tool the server offers that is not listed here is never shown or called.
+# Tool names are PLACEHOLDERS until Phase 6 runs tools/list against the live servers and fixes them.
+catalog_version: "2026-11-30-v1"
+apps:
+  notion:
+    name: Notion
+    enabled: true
+    adapter: remote_mcp
+    mcp_url: https://mcp.notion.com/mcp
+    auth: oauth_discovery # protected-resource metadata -> auth server metadata -> dynamic client registration
+    allowed_hosts: [notion.com, mcp.notion.com, api.notion.com]
+    revoke_kind: rfc7009
+    account_label_from: workspace_name
+    tools:
+      notion-search:
+        risk: read
+        user_selectable: true
+        when_to_use: The user asks about their own Notion pages, notes or databases.
+        when_not_to_use: General knowledge questions; anything that is not in the user's Notion.
+      notion-fetch:
+        risk: read
+        when_to_use: Read the full text of a Notion page found with notion-search.
+        when_not_to_use: The page has not been found yet; use notion-search first.
+      notion-create-pages: # phase 9
+        risk: write
+        when_to_use: The user asks to create a new page in their Notion.
+        when_not_to_use: The user only wants to read or search.
+        summary_template: "Create a Notion page titled '{title}'"
+  github:
+    name: GitHub
+    enabled: true
+    adapter: remote_mcp
+    mcp_url: https://api.githubcopilot.com/mcp/
+    auth: oauth_static
+    authorize_url: https://github.com/login/oauth/authorize
+    token_url: https://github.com/login/oauth/access_token
+    scopes: [read:user, repo]
+    allowed_hosts: [github.com, api.github.com, api.githubcopilot.com]
+    revoke_kind: github_grant
+    account_label_from: login
+    tools:
+      search_repositories:
+        risk: read
+        user_selectable: true
+        when_to_use: The user asks to find their own or public GitHub repositories.
+        when_not_to_use: Questions that are not about GitHub repositories.
+      get_file_contents:
+        risk: read
+        when_to_use: Read a file or directory from a GitHub repository the user named or found.
+        when_not_to_use: The repository or path is not known yet.
+      search_code:
+        risk: read
+        when_to_use: The user asks where something is defined or used in their GitHub code.
+        when_not_to_use: The question is not about code on GitHub.
+      list_issues:
+        risk: read
+        when_to_use: The user asks what issues are open or recent in a repository.
+        when_not_to_use: The user asks about one specific issue; use get_issue.
+      get_issue:
+        risk: read
+        when_to_use: Read one GitHub issue, with its comments, by number.
+        when_not_to_use: The issue number is not known; use list_issues first.
+      create_issue: # phase 9
+        risk: write
+        when_to_use: The user asks to open a new issue in a repository.
+        when_not_to_use: The user only wants to read or search issues.
+        summary_template: "Create issue '{title}' in {owner}/{repo}"

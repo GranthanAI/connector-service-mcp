@@ -24,7 +24,7 @@ def trim_schema(schema: dict[str, Any], max_desc: int = 200) -> dict[str, Any]:
     result = _trim(root, root, 1, max_desc, ())
     for key in ("$defs", "definitions"):
         result.pop(key, None)
-    return result
+    return result  # type: ignore[no-any-return]
 
 
 def _resolve(ref: str, root: dict[str, Any]) -> Any:

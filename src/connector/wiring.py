@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 
 from connector.adapters.clock import SystemClock
 from connector.app.ports import Clock, Probe
+from connector.domain.catalog import Catalog
 from connector.settings import Settings
 
 Closer = Callable[[], Awaitable[None]]
@@ -17,7 +18,7 @@ Closer = Callable[[], Awaitable[None]]
 class Container:
     settings: Settings
     clock: Clock
-    catalog: object | None = None  # domain.Catalog from Phase 1
+    catalog: Catalog | None = None
     probes: Mapping[str, Probe] = field(default_factory=dict)
     closers: list[Closer] = field(default_factory=list)
 
@@ -30,8 +31,12 @@ def build_container(settings: Settings) -> Container:
     from redis.asyncio import Redis
     from sqlalchemy.ext.asyncio import create_async_engine
 
+    from connector.adapters.catalog.yaml_loader import load_catalog
     from connector.adapters.probes import kafka_probe, postgres_probe, valkey_probe
 
+    catalog = load_catalog(
+        settings.CATALOG_PATH, settings.disabled_apps
+    )  # a bad catalogue stops the start
     engine = create_async_engine(
         settings.DATABASE_URL,
         pool_size=settings.DB_POOL_SIZE,
@@ -43,6 +48,7 @@ def build_container(settings: Settings) -> Container:
     return Container(
         settings=settings,
         clock=SystemClock(),
+        catalog=catalog,
         probes={
             "postgres": postgres_probe(engine),
             "valkey": valkey_probe(valkey),
