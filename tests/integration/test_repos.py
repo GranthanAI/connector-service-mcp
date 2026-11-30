@@ -1,0 +1,413 @@
+"""Every repository method, through SqlUnitOfWork as the runtime role (connector_app) on a migrated throwaway DB."""
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from connector.adapters.db.repos.connections import to_domain
+from connector.adapters.db.uow import SqlUnitOfWork
+from connector.app.records import (
+    ConnectionEventRecord,
+    ConnectionRecord,
+    CredentialRecord,
+    IdemInProgress,
+    IdemMismatch,
+    IdemNew,
+    IdemReplay,
+    JobStatus,
+    OAuthClientRecord,
+    OutboxRecord,
+    Sealed,
+)
+from connector.domain.connection import ConnStatus
+from connector.domain.errors import AlreadyConnected
+
+NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+
+
+def conn_rec(user: UUID | None = None, app: str = "github", **over: object) -> ConnectionRecord:
+    base: dict[str, object] = {
+        "id": uuid4(), "user_id": user or uuid4(), "app_id": app, "status": ConnStatus.ACTIVE,
+        "catalog_version": "v1", "created_at": NOW, "account_label": "octo", "account_ref": "42", "scopes": "repo",
+    }  # fmt: skip
+    return ConnectionRecord(**{**base, **over})  # type: ignore[arg-type]
+
+
+def creds(conn_id: UUID, key_id: str = "k1", refresh: bool = True) -> CredentialRecord:
+    return CredentialRecord(
+        connection_id=conn_id,
+        access_token=Sealed(key_id, b"A" * 40),
+        refresh_token=Sealed(key_id, b"R" * 40) if refresh else None,
+        expires_at=NOW + timedelta(hours=1),
+        updated_at=NOW,
+    )
+
+
+async def test_connections(app_engine: AsyncEngine) -> None:
+    user = uuid4()
+    a, b = conn_rec(user, "github"), conn_rec(user, "notion", created_at=NOW + timedelta(minutes=1))
+    async with SqlUnitOfWork(app_engine) as uow:
+        await uow.connections.insert(a)
+        await uow.connections.insert(b)
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert await uow.connections.get(a.id) == a
+        assert await uow.connections.get(uuid4()) is None
+        assert await uow.connections.get_live(user, "github") == a
+        assert await uow.connections.get_live(user, "gitlab") is None
+        assert [c.id for c in await uow.connections.list_for_user(user, live_only=True)] == [
+            a.id,
+            b.id,
+        ]
+
+        await uow.connections.update_status(a.id, ConnStatus.NEEDS_REAUTH, NOW + timedelta(hours=1))
+        bad = await uow.connections.get(a.id)
+        assert bad is not None and bad.status is ConnStatus.NEEDS_REAUTH
+        assert bad.needs_reauth_since == NOW + timedelta(hours=1) and bad.revoked_at is None
+        await uow.connections.update_status(a.id, ConnStatus.ACTIVE, NOW)
+        assert (await uow.connections.get(a.id)).needs_reauth_since is None  # type: ignore[union-attr]
+        await uow.connections.update_status(a.id, ConnStatus.REVOKED, NOW + timedelta(hours=2))
+        gone = await uow.connections.get(a.id)
+        assert (
+            gone is not None
+            and gone.revoked_at == NOW + timedelta(hours=2)
+            and gone.needs_reauth_since is None
+        )
+        assert await uow.connections.get_live(user, "github") is None
+        assert [c.id for c in await uow.connections.list_for_user(user, live_only=True)] == [b.id]
+        assert [c.id for c in await uow.connections.list_for_user(user, live_only=False)] == [
+            a.id,
+            b.id,
+        ]
+
+        await uow.connections.update_account(b.id, "workspace", "ws-1", "read")
+        await uow.connections.touch([b.id, uuid4()], NOW + timedelta(days=1))
+        await uow.connections.touch([], NOW)
+        cur = await uow.connections.get(b.id)
+        assert cur is not None and (cur.account_label, cur.account_ref, cur.scopes) == (
+            "workspace",
+            "ws-1",
+            "read",
+        )
+        assert cur.last_used_at == NOW + timedelta(days=1)
+        assert to_domain(cur).id == b.id and to_domain(cur).is_live
+        # a new live row for the same app is fine once the old one is revoked
+        await uow.connections.insert(conn_rec(user, "github"))
+
+
+async def test_a_duplicate_live_connection_is_already_connected(app_engine: AsyncEngine) -> None:
+    user = uuid4()
+    async with SqlUnitOfWork(app_engine) as uow:
+        await uow.connections.insert(conn_rec(user, "github"))
+        with pytest.raises(AlreadyConnected):
+            await uow.connections.insert(conn_rec(user, "github"))
+        # the savepoint kept the transaction usable
+        await uow.connections.insert(conn_rec(user, "notion"))
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert len(await uow.connections.list_for_user(user, live_only=True)) == 2
+
+
+async def test_two_racing_inserts_leave_one_connection(app_engine: AsyncEngine) -> None:
+    user = uuid4()
+
+    async def attempt() -> str:
+        try:
+            async with SqlUnitOfWork(app_engine) as uow:
+                await uow.connections.insert(conn_rec(user, "github"))
+                await asyncio.sleep(0.05)
+                await uow.commit()
+            return "ok"
+        except (AlreadyConnected, DBAPIError):
+            return "refused"
+
+    results = await asyncio.gather(attempt(), attempt())
+    assert sorted(results) == ["ok", "refused"]
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert len(await uow.connections.list_for_user(user, live_only=True)) == 1
+
+
+async def test_rollback_without_commit(app_engine: AsyncEngine) -> None:
+    rec = conn_rec()
+    async with SqlUnitOfWork(app_engine) as uow:
+        await uow.connections.insert(rec)
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert await uow.connections.get(rec.id) is None
+    with pytest.raises(RuntimeError):
+        async with SqlUnitOfWork(app_engine) as uow:
+            await uow.connections.insert(rec)
+            await uow.commit()
+            raise RuntimeError("after commit")
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert await uow.connections.get(rec.id) is not None  # committed work stays
+
+
+async def test_for_update_blocks_a_second_transaction(app_engine: AsyncEngine) -> None:
+    rec = conn_rec()
+    async with SqlUnitOfWork(app_engine) as uow:
+        await uow.connections.insert(rec)
+        await uow.credentials.upsert(creds(rec.id))
+        await uow.commit()
+
+    async with SqlUnitOfWork(app_engine) as first:
+        assert await first.connections.get(rec.id, for_update=True) is not None
+        assert await first.credentials.get(rec.id, for_update=True) is not None
+        async with SqlUnitOfWork(app_engine, lock_timeout_ms=300) as second:
+            with pytest.raises(DBAPIError, match="lock timeout|could not obtain lock"):
+                await second.connections.get(rec.id, for_update=True)
+        async with SqlUnitOfWork(app_engine, lock_timeout_ms=300) as third:
+            with pytest.raises(DBAPIError, match="lock timeout|could not obtain lock"):
+                await third.credentials.get(rec.id, for_update=True)
+        async with SqlUnitOfWork(app_engine, lock_timeout_ms=300) as plain:
+            assert await plain.connections.get(rec.id) is not None  # a plain read is not blocked
+    async with SqlUnitOfWork(app_engine) as after:  # the lock is gone with the first transaction
+        assert await after.connections.get(rec.id, for_update=True) is not None
+
+
+async def test_credentials_and_iter_by_key(app_engine: AsyncEngine) -> None:
+    user = uuid4()
+    ids = []
+    async with SqlUnitOfWork(app_engine) as uow:
+        for i in range(5):
+            rec = conn_rec(user, f"app{i}x")
+            ids.append(rec.id)
+            await uow.connections.insert(rec)
+            await uow.credentials.upsert(creds(rec.id, key_id="kiter", refresh=i % 2 == 0))
+        other = conn_rec(user, "other")
+        await uow.connections.insert(other)
+        await uow.credentials.upsert(creds(other.id, key_id="kelse"))
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        got = await uow.credentials.get(ids[0])
+        assert got == creds(ids[0], key_id="kiter")
+        no_refresh = await uow.credentials.get(ids[1])
+        assert no_refresh is not None and no_refresh.refresh_token is None
+        seen: list[UUID] = []
+        sizes: list[int] = []
+        async for page in uow.credentials.iter_by_key("kiter", 2):
+            sizes.append(len(page))
+            seen.extend(c.connection_id for c in page)
+        assert sizes == [2, 2, 1] and sorted(seen) == sorted(ids)
+        assert other.id not in seen
+        # re-sealing while iterating does not revisit rows
+        reseen: list[UUID] = []
+        async for page in uow.credentials.iter_by_key("kiter", 2):
+            for c in page:
+                reseen.append(c.connection_id)
+                await uow.credentials.upsert(creds(c.connection_id, key_id="knew"))
+        assert sorted(reseen) == sorted(ids)
+        assert [p async for p in uow.credentials.iter_by_key("kiter", 10)] == []
+        await uow.credentials.delete(ids[0])
+        assert await uow.credentials.get(ids[0]) is None
+        await uow.credentials.delete(ids[0])  # deleting nothing is fine
+
+
+async def test_a_connection_with_credentials_survives_only_with_its_parent(
+    app_engine: AsyncEngine,
+) -> None:
+    with pytest.raises(DBAPIError):  # credentials need a connection row (foreign key)
+        async with SqlUnitOfWork(app_engine) as uow:
+            await uow.credentials.upsert(creds(uuid4()))
+
+
+async def test_oauth_clients(app_engine: AsyncEngine) -> None:
+    app = f"dcr{uuid4().hex[:8]}"
+    rec = OAuthClientRecord(
+        app, "client-1", Sealed("kc", b"S" * 30), "dcr", {"issuer": "https://x", "n": 1}, NOW
+    )
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert await uow.oauth_clients.get(app) is None
+        await uow.oauth_clients.upsert(rec)
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert await uow.oauth_clients.get(app) == rec
+        await uow.oauth_clients.upsert(
+            OAuthClientRecord(app, "client-2", None, "dcr", {"issuer": "https://y"}, NOW)
+        )
+        got = await uow.oauth_clients.get(app)
+        assert got is not None and got.client_id == "client-2" and got.client_secret is None
+        assert [
+            c.app_id
+            for page in [p async for p in uow.oauth_clients.iter_by_key("kc", 5)]
+            for c in page
+        ] == []
+
+
+async def test_connection_events(app_engine: AsyncEngine) -> None:
+    rec = conn_rec()
+    async with SqlUnitOfWork(app_engine) as uow:
+        await uow.connections.insert(rec)
+        for i, kind in enumerate(["connected", "refreshed", "revoked"]):
+            await uow.conn_events.insert(
+                ConnectionEventRecord(
+                    uuid4(), rec.id, rec.user_id, kind, NOW + timedelta(minutes=i), {"i": i}, "cid"
+                )
+            )
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        events = await uow.conn_events.list_for_connection(rec.id, 2)
+        assert [e.kind for e in events] == ["revoked", "refreshed"]
+        assert events[0].details == {"i": 2} and events[0].correlation_id == "cid"
+
+
+async def test_outbox(app_engine: AsyncEngine) -> None:
+    topic = f"t{uuid4().hex[:8]}"
+    async with SqlUnitOfWork(app_engine) as uow:
+        for i in range(3):
+            await uow.outbox.add(
+                OutboxRecord(topic, "u1", "connector.connected", f"p{i}".encode(), {"h": "1"})
+            )
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        mine = [r for r in await uow.outbox.fetch_unpublished(1000) if r.record.topic == topic]
+        assert [r.record.payload for r in mine] == [b"p0", b"p1", b"p2"] and mine[
+            0
+        ].record.headers == {"h": "1"}
+        await uow.outbox.mark_published([mine[0].id, mine[1].id], NOW)
+        await uow.outbox.mark_published([], NOW)
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        left = [r for r in await uow.outbox.fetch_unpublished(1000) if r.record.topic == topic]
+        assert [r.record.payload for r in left] == [b"p2"]
+
+
+async def test_two_relays_never_take_the_same_outbox_row(app_engine: AsyncEngine) -> None:
+    topic = f"t{uuid4().hex[:8]}"
+    async with SqlUnitOfWork(app_engine) as uow:
+        await uow.outbox.add(OutboxRecord(topic, "u", "e", b"1"))
+        await uow.outbox.add(OutboxRecord(topic, "u", "e", b"2"))
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as a, SqlUnitOfWork(app_engine) as b:
+        ra = [r for r in await a.outbox.fetch_unpublished(1) if r.record.topic == topic]
+        rb = [r for r in await b.outbox.fetch_unpublished(1) if r.record.topic == topic]
+        assert not ({r.id for r in ra} & {r.id for r in rb})
+
+
+async def test_inbox_claims_once(app_engine: AsyncEngine) -> None:
+    ev = uuid4().hex
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert await uow.inbox.claim("user-consumer", ev) is True
+        assert await uow.inbox.claim("user-consumer", ev) is False
+        assert await uow.inbox.claim("other-consumer", ev) is True
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert await uow.inbox.claim("user-consumer", ev) is False
+
+
+async def test_idempotency(app_engine: AsyncEngine) -> None:
+    key = uuid4().hex
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert isinstance(await uow.idempotency.begin("s", key, "h1", NOW, 30), IdemNew)
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert isinstance(
+            await uow.idempotency.begin("s", key, "h1", NOW + timedelta(seconds=5), 30),
+            IdemInProgress,
+        )
+        assert isinstance(await uow.idempotency.begin("s", key, "other", NOW, 30), IdemMismatch)
+        # the first attempt died: after its lock ran out, it can be taken over
+        assert isinstance(
+            await uow.idempotency.begin("s", key, "h1", NOW + timedelta(seconds=31), 30), IdemNew
+        )
+        await uow.idempotency.complete("s", key, 201, {"id": "x"})
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        replay = await uow.idempotency.begin("s", key, "h1", NOW, 30)
+        assert replay == IdemReplay(201, {"id": "x"})
+        assert isinstance(await uow.idempotency.begin("other-scope", key, "h1", NOW, 30), IdemNew)
+        assert await uow.idempotency.delete_older_than(datetime(2000, 1, 1, tzinfo=UTC)) == 0
+        assert await uow.idempotency.delete_older_than(NOW + timedelta(days=1)) >= 2
+
+
+async def test_jobs_lifecycle(app_engine: AsyncEngine) -> None:
+    kind = f"k{uuid4().hex[:8]}"
+    sealed = Sealed("kj", b"X" * 50)
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert await uow.jobs.enqueue(
+            kind, {"a": 1}, NOW, dedupe_key=f"{kind}:1", payload_sealed=sealed, max_attempts=2
+        )
+        assert not await uow.jobs.enqueue(
+            kind, {"a": 2}, NOW, dedupe_key=f"{kind}:1"
+        )  # same dedupe key
+        assert await uow.jobs.enqueue(kind, {}, NOW + timedelta(hours=1))  # not due yet
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        due = [j for j in await uow.jobs.claim(100, NOW, 60) if j.kind == kind]
+        assert len(due) == 1
+        job = due[0]
+        assert job.status is JobStatus.RUNNING and job.attempts == 1 and job.payload == {"a": 1}
+        assert job.payload_sealed == sealed and job.locked_until == NOW + timedelta(seconds=60)
+        assert [
+            j for j in await uow.jobs.claim(100, NOW + timedelta(seconds=10), 60) if j.kind == kind
+        ] == []
+        await uow.jobs.retry_or_die(job.id, "boom " * 200, NOW + timedelta(minutes=5))
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert [
+            j for j in await uow.jobs.claim(100, NOW + timedelta(minutes=1), 60) if j.kind == kind
+        ] == []
+        again = [
+            j for j in await uow.jobs.claim(100, NOW + timedelta(minutes=6), 60) if j.kind == kind
+        ]
+        assert [j.attempts for j in again] == [2] and len(again[0].last_error or "") == 500
+        await uow.jobs.retry_or_die(
+            again[0].id, "boom", NOW + timedelta(minutes=9)
+        )  # attempts == max: dead
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert [
+            j
+            for j in await uow.jobs.claim(100, NOW + timedelta(minutes=30), 60)
+            if j.kind == kind and j.dedupe_key
+        ] == []
+        await uow.jobs.clear_payload(job.id)
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        # the hour-later job runs and completes; a crashed worker's job is re-claimed after its lease ends
+        later = [
+            j for j in await uow.jobs.claim(100, NOW + timedelta(hours=2), 60) if j.kind == kind
+        ]
+        assert len(later) == 1
+        await uow.jobs.complete(later[0].id)
+        await uow.commit()
+
+
+async def test_jobs_with_a_dead_workers_lease_are_reclaimed(app_engine: AsyncEngine) -> None:
+    kind = f"k{uuid4().hex[:8]}"
+    async with SqlUnitOfWork(app_engine) as uow:
+        await uow.jobs.enqueue(kind, {}, NOW)
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        first = [j for j in await uow.jobs.claim(100, NOW, 30) if j.kind == kind]
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        second = [
+            j for j in await uow.jobs.claim(100, NOW + timedelta(seconds=31), 30) if j.kind == kind
+        ]
+        assert [j.id for j in second] == [j.id for j in first] and second[0].attempts == 2
+
+
+async def test_two_workers_claim_different_jobs(app_engine: AsyncEngine) -> None:
+    kind = f"k{uuid4().hex[:8]}"
+    async with SqlUnitOfWork(app_engine) as uow:
+        for _ in range(2):
+            await uow.jobs.enqueue(
+                kind, {}, NOW - timedelta(days=36500)
+            )  # sorts before every other job
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as a, SqlUnitOfWork(app_engine) as b:
+        ja = [j for j in await a.jobs.claim(1, NOW, 60) if j.kind == kind]
+        jb = [
+            j for j in await b.jobs.claim(1, NOW, 60) if j.kind == kind
+        ]  # a has not committed: SKIP LOCKED
+        assert len(ja) == 1 and len(jb) == 1 and ja[0].id != jb[0].id
+
+
+async def test_actions_arrive_in_phase_9(app_engine: AsyncEngine) -> None:
+    async with SqlUnitOfWork(app_engine) as uow:
+        with pytest.raises(NotImplementedError):
+            _ = uow.actions
