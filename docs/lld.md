@@ -480,6 +480,7 @@ class CallTimeout(ConnectorError):         code = "TIMEOUT";               http_
 class ActionExpired(ConnectorError):       code = "ACTION_EXPIRED";        http_status = 410
 class ActionNotPending(ConnectorError):    code = "ACTION_NOT_PENDING";    http_status = 409
 class AppMisconfigured(ConnectorError):    code = "APP_MISCONFIGURED";     http_status = 500
+class WriteLimitReached(ConnectorError):   code = "WRITE_LIMIT_REACHED";    http_status = 429; retryable = True  # daily write limit used up; the day is the IST calendar day (phase 9)
 ```
 
 A unit test checks that every subclass has a unique `code` and that the HLD's error table lists every code.

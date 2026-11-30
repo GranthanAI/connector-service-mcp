@@ -25,12 +25,16 @@ from connector.adapters.db.repos.plumbing import (
     SqlJobs,
     SqlOutbox,
 )
+from connector.adapters.kafka.codec import EventCodec
 from connector.app.ports import ActionRepo
 
 
 class SqlUnitOfWork:
-    def __init__(self, engine: AsyncEngine, lock_timeout_ms: int = 2000) -> None:
+    def __init__(
+        self, engine: AsyncEngine, lock_timeout_ms: int = 2000, codec: EventCodec | None = None
+    ) -> None:
         self._engine = engine
+        self._codec = codec
         self._lock_timeout_ms = lock_timeout_ms
         self._conn: AsyncConnection | None = None
         self._trans: AsyncTransaction | None = None
@@ -48,7 +52,7 @@ class SqlUnitOfWork:
         self.credentials = SqlCredentialRepo(conn)
         self.oauth_clients = SqlOAuthClientRepo(conn)
         self.conn_events = SqlConnectionEventRepo(conn)
-        self.outbox = SqlOutbox(conn)
+        self.outbox = SqlOutbox(conn, self._codec)
         self.inbox = SqlInbox(conn)
         self.idempotency = SqlIdempotency(conn)
         self.jobs = SqlJobs(conn)

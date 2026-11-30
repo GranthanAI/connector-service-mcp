@@ -71,7 +71,11 @@ def build_container(settings: Settings) -> Container:
     engine = make_engine(settings)
     valkey = make_client(settings.VALKEY_URL)
     keys = KeyBuilder()
-    buckets = default_buckets(settings.RATE_TOOL_CALLS_PER_MIN, settings.RATE_CONNECTS_PER_HOUR)
+    buckets = default_buckets(
+        settings.RATE_TOOL_CALLS_PER_MIN,
+        settings.RATE_CONNECTS_PER_HOUR,
+        settings.RATE_TOOL_LISTS_PER_MIN,
+    )
     return Container(
         settings=settings,
         clock=SystemClock(),

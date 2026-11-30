@@ -158,3 +158,61 @@ class BillingUnavailable(ConnectorError):
     code = "BILLING_UNAVAILABLE"
     http_status = 502
     retryable = True
+
+
+class WriteLimitReached(ConnectorError):
+    """The user's daily write limit is used up. Used from Phase 9; the day is the IST calendar day."""
+
+    code = "WRITE_LIMIT_REACHED"
+    http_status = 429
+    retryable = True
+
+
+# --- request-level errors, raised by middleware and the idempotency layer ---
+class Unauthenticated(ConnectorError):
+    code = "UNAUTHENTICATED"
+    http_status = 401
+
+
+class ForbiddenCaller(ConnectorError):
+    code = "FORBIDDEN_CALLER"
+    http_status = 403
+
+
+class RequestTooLarge(ConnectorError):
+    code = "REQUEST_TOO_LARGE"
+    http_status = 413
+
+
+class InvalidRequest(ConnectorError):
+    code = "INVALID_REQUEST"
+    http_status = 422
+
+
+class IdempotencyMismatch(ConnectorError):
+    code = "IDEMPOTENCY_MISMATCH"
+    http_status = 422
+
+
+class IdempotencyInProgress(ConnectorError):
+    code = "IDEMPOTENCY_IN_PROGRESS"
+    http_status = 409
+    retryable = True
+
+
+class IdempotencyKeyRequired(ConnectorError):
+    code = "IDEMPOTENCY_KEY_REQUIRED"
+    http_status = 400
+
+
+class Internal(ConnectorError):
+    code = "INTERNAL"
+    http_status = 500
+
+
+# Errors whose detail must never reach a caller: they render as 500 INTERNAL (logs and metrics carry the detail).
+HIDDEN_FROM_CALLERS: tuple[type[ConnectorError], ...] = (
+    DecryptError,
+    CatalogError,
+    ToolSchemaTooLarge,
+)

@@ -8,6 +8,7 @@ from types import TracebackType
 from typing import Any, Protocol, Self
 from uuid import UUID
 
+from connector.app.events import OutboxEvent
 from connector.app.records import (
     AccountLabel,
     ActionRecord,
@@ -114,6 +115,10 @@ class ActionRepo(Protocol):
 
 class OutboxRepo(Protocol):
     async def add(self, rec: OutboxRecord) -> None: ...
+    async def enqueue(self, event: OutboxEvent) -> None:
+        """Encode a connector.* event and add it in the caller's transaction."""
+        ...
+
     async def fetch_unpublished(self, limit: int) -> list[OutboxRow]: ...
     async def mark_published(self, ids: Sequence[int], at: datetime) -> None: ...
 
@@ -131,6 +136,7 @@ class IdempotencyRepo(Protocol):
     async def complete(
         self, scope: str, key: str, status_code: int, response: Mapping[str, Any]
     ) -> None: ...
+    async def release(self, scope: str, key: str) -> None: ...
     async def delete_older_than(self, cutoff: datetime) -> int: ...
 
 
@@ -247,6 +253,18 @@ class EntitlementsPort(Protocol):
     async def limits_for(self, user_id: UUID) -> PlanLimits:
         """Raises BillingUnavailable."""
         ...
+
+
+class LimitsCache(Protocol):
+    async def get(self, user_id: UUID) -> PlanLimits | None:
+        """Limits cached for 60 s."""
+        ...
+
+    async def get_last(self, user_id: UUID) -> PlanLimits | None:
+        """The last known limits, kept 24 h for billing outages."""
+        ...
+
+    async def put(self, user_id: UUID, limits: PlanLimits) -> None: ...
 
 
 class OAuthDiscovery(Protocol):

@@ -210,6 +210,7 @@ class OutboxRecord:
 class OutboxRow:
     id: int
     record: OutboxRecord
+    created_at: datetime | None = None
 
 
 class JobStatus(StrEnum):

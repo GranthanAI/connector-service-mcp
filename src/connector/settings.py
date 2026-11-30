@@ -80,6 +80,7 @@ class Settings(BaseSettings):
     APP_MAX_CONCURRENCY: int = 50
     RATE_TOOL_CALLS_PER_MIN: int = 30
     RATE_CONNECTS_PER_HOUR: int = 10
+    RATE_TOOL_LISTS_PER_MIN: int = 120
     MCP_SESSION_POOL: bool = False
     AUDIT_RETENTION_MONTHS: int = 3
 

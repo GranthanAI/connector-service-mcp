@@ -16,6 +16,8 @@ from connector.adapters.db.tables import (
     outbox,
     processed_events,
 )
+from connector.adapters.kafka.codec import EventCodec
+from connector.app.events import OutboxEvent
 from connector.app.records import (
     ConnectionEventRecord,
     IdemBegin,
@@ -70,8 +72,13 @@ class SqlConnectionEventRepo:
 
 
 class SqlOutbox:
-    def __init__(self, conn: AsyncConnection) -> None:
+    def __init__(self, conn: AsyncConnection, codec: EventCodec | None = None) -> None:
         self._c = conn
+        self._codec = codec or EventCodec()
+
+    async def enqueue(self, event: OutboxEvent) -> None:
+        """Validate against the strict schema and write the row in the caller's transaction."""
+        await self.add(self._codec.encode(event))
 
     async def add(self, rec: OutboxRecord) -> None:
         await self._c.execute(
@@ -94,7 +101,11 @@ class SqlOutbox:
             .with_for_update(skip_locked=True)
         )
         return [
-            OutboxRow(r.id, OutboxRecord(r.topic, r.key, r.event_type, bytes(r.payload), r.headers))
+            OutboxRow(
+                r.id,
+                OutboxRecord(r.topic, r.key, r.event_type, bytes(r.payload), r.headers),
+                r.created_at,
+            )
             for r in (await self._c.execute(q)).all()
         ]
 
@@ -116,6 +127,9 @@ class SqlInbox:
             .on_conflict_do_nothing()
         )
         return (await self._c.execute(stmt)).rowcount == 1
+
+
+IDEMPOTENCY_TTL = timedelta(hours=24)
 
 
 class SqlIdempotency:
@@ -146,6 +160,19 @@ class SqlIdempotency:
                 .with_for_update()
             )
         ).one()
+        if row.created_at <= now - IDEMPOTENCY_TTL:  # older than 24 h: a new request, not a replay
+            await self._c.execute(
+                sa.update(idempotency_keys)
+                .where(idempotency_keys.c.scope == scope, idempotency_keys.c.key == key)
+                .values(
+                    request_hash=request_hash,
+                    status_code=None,
+                    response=None,
+                    locked_until=locked_until,
+                    created_at=now,
+                )
+            )
+            return IdemNew()
         if row.request_hash != request_hash:
             return IdemMismatch()
         if row.status_code is not None:
@@ -166,6 +193,16 @@ class SqlIdempotency:
             sa.update(idempotency_keys)
             .where(idempotency_keys.c.scope == scope, idempotency_keys.c.key == key)
             .values(status_code=status_code, response=dict(response), locked_until=None)
+        )
+
+    async def release(self, scope: str, key: str) -> None:
+        """Forget an attempt that failed with a server error, so the client can retry with the same key."""
+        await self._c.execute(
+            sa.delete(idempotency_keys).where(
+                idempotency_keys.c.scope == scope,
+                idempotency_keys.c.key == key,
+                idempotency_keys.c.status_code.is_(None),
+            )
         )
 
     async def delete_older_than(self, cutoff: datetime) -> int:

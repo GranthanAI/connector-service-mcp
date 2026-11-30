@@ -42,6 +42,7 @@ dev = [
     "types-pyyaml>=6.0",
     "types-protobuf>=5.26",
     "types-jsonschema>=4.21",
+    "types-grpcio>=1.85.0.20261122",
 ]
 
 [project.optional-dependencies]

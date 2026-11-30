@@ -16,6 +16,8 @@ from types import TracebackType
 from typing import Any, Self
 from uuid import UUID
 
+from connector.adapters.kafka.codec import EventCodec
+from connector.app.events import OutboxEvent
 from connector.app.records import (
     ActionRecord,
     ConnectionEventRecord,
@@ -189,6 +191,9 @@ class FakeOutbox:
     def __init__(self, s: FakeState) -> None:
         self._s = s
 
+    async def enqueue(self, event: OutboxEvent) -> None:
+        await self.add(EventCodec().encode(event))
+
     async def add(self, rec: OutboxRecord) -> None:
         self._s.outbox_seq += 1
         self._s.outbox.append((self._s.outbox_seq, rec, None))
@@ -225,6 +230,15 @@ class FakeIdempotency:
                 "hash": request_hash, "status": None, "response": None, "locked_until": locked_until, "created_at": now,
             }  # fmt: skip
             return IdemNew()
+        if row["created_at"] <= now - timedelta(hours=24):
+            row.update(
+                hash=request_hash,
+                status=None,
+                response=None,
+                locked_until=locked_until,
+                created_at=now,
+            )
+            return IdemNew()
         if row["hash"] != request_hash:
             return IdemMismatch()
         if row["status"] is not None:
@@ -239,6 +253,11 @@ class FakeIdempotency:
     ) -> None:
         row = self._s.idempotency[(scope, key)]
         row.update(status=status_code, response=dict(response), locked_until=None)
+
+    async def release(self, scope: str, key: str) -> None:
+        row = self._s.idempotency.get((scope, key))
+        if row is not None and row["status"] is None:
+            del self._s.idempotency[(scope, key)]
 
     async def delete_older_than(self, cutoff: datetime) -> int:
         old = [k for k, v in self._s.idempotency.items() if v["created_at"] < cutoff]
