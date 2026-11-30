@@ -145,3 +145,16 @@ def all_error_classes() -> list[type[ConnectorError]]:
         found.append(cls)
         stack.extend(cls.__subclasses__())
     return found
+
+
+class DecryptError(ConnectorError):
+    """A sealed value could not be opened. The message never says why (wrong key, AAD or tampered blob)."""
+
+    code = "DECRYPT_FAILED"
+    http_status = 500
+
+
+class BillingUnavailable(ConnectorError):
+    code = "BILLING_UNAVAILABLE"
+    http_status = 502
+    retryable = True
