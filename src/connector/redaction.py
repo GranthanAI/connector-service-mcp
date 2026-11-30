@@ -12,7 +12,7 @@ SENSITIVE_KEY = re.compile(
     r"token|secret|code|authorization|cookie|password|args|content", re.IGNORECASE
 )
 # Keys that contain a sensitive word but are safe and useful in logs.
-SAFE_KEYS = frozenset({"error_code", "status_code", "content_type", "content_length"})
+SAFE_KEYS = frozenset({"error_code", "status_code", "grpc_code", "content_type", "content_length"})
 BEARER = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=\-]+")
 
 
