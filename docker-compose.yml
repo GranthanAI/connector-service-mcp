@@ -1,0 +1,33 @@
+# This service only. Shared infra (Postgres, Redis, Kafka) stays in ../docker-compose.yml (network graphgpt-net).
+# Inside the network the infra hosts are the container names, so the URLs below differ from the host-run defaults.
+# billing-service runs on the host in dev, so it is reached through host.docker.internal.
+x-connector: &connector
+  build: .
+  env_file:
+    - .env
+  environment:
+    DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql+asyncpg://postgres:1234@graphgpt-postgres:5432/connector_db}
+    VALKEY_URL: ${DOCKER_VALKEY_URL:-redis://graphgpt-redis:6379/3}
+    KAFKA_BOOTSTRAP_SERVERS: ${DOCKER_KAFKA_BOOTSTRAP_SERVERS:-graphgpt-kafka:9092}
+    BILLING_GRPC_TARGET: ${DOCKER_BILLING_GRPC_TARGET:-host.docker.internal:50061}
+  extra_hosts:
+    - "host.docker.internal:host-gateway" # Linux; Docker Desktop provides the name already
+  networks:
+    - graphgpt-net
+
+services:
+  connector-api:
+    <<: *connector
+    container_name: connector-api
+    ports:
+      - "127.0.0.1:8011:8011"
+
+  connector-worker:
+    <<: *connector
+    container_name: connector-worker
+    command: ["python", "-m", "connector.main_worker"]
+
+networks:
+  graphgpt-net:
+    external: true
+    name: graphgpt-net

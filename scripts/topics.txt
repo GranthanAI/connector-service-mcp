@@ -1,0 +1,8 @@
+connector.connected
+connector.disconnected
+connector.needs_reauth
+connector.tool.called
+connector.action.decided
+connector.dlq
+# consumed (produced by auth-service)
+user.deleted
