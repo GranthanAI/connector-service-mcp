@@ -411,3 +411,48 @@ async def test_actions_arrive_in_phase_9(app_engine: AsyncEngine) -> None:
     async with SqlUnitOfWork(app_engine) as uow:
         with pytest.raises(NotImplementedError):
             _ = uow.actions
+
+
+async def test_idempotency_rows_older_than_24_hours_are_a_new_request_and_5xx_attempts_can_be_released(
+    app_engine: AsyncEngine,
+) -> None:
+    key = uuid4().hex
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert isinstance(await uow.idempotency.begin("s24", key, "h1", NOW, 30), IdemNew)
+        await uow.idempotency.complete("s24", key, 201, {"id": "x"})
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert isinstance(
+            await uow.idempotency.begin("s24", key, "h1", NOW + timedelta(hours=23), 30), IdemReplay
+        )
+        # a day later the same key (even with another body) starts over instead of replaying or mismatching
+        assert isinstance(
+            await uow.idempotency.begin("s24", key, "h2", NOW + timedelta(hours=24), 30), IdemNew
+        )
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert isinstance(
+            await uow.idempotency.begin("s24", key, "h2", NOW + timedelta(hours=24, seconds=5), 30),
+            IdemInProgress,
+        )
+        await uow.idempotency.release("s24", key)  # the retry-able failure gives the key back
+        assert isinstance(
+            await uow.idempotency.begin("s24", key, "h3", NOW + timedelta(hours=24, seconds=6), 30),
+            IdemNew,
+        )
+        await uow.idempotency.complete("s24", key, 200, {})
+        await uow.idempotency.release("s24", key)  # a finished request is never released
+        assert isinstance(
+            await uow.idempotency.begin("s24", key, "h3", NOW + timedelta(hours=25), 30), IdemReplay
+        )
+
+
+async def test_job_claims_can_be_limited_to_the_kinds_a_worker_handles(
+    app_engine: AsyncEngine,
+) -> None:
+    mine, theirs = f"k{uuid4().hex[:8]}", f"k{uuid4().hex[:8]}"
+    async with SqlUnitOfWork(app_engine) as uow:
+        await uow.jobs.enqueue(mine, {}, NOW - timedelta(days=36500))
+        await uow.jobs.enqueue(theirs, {}, NOW - timedelta(days=36500))
+        got = await uow.jobs.claim(10, NOW, 60, [mine])
+        assert [j.kind for j in got] == [mine]

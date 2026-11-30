@@ -66,13 +66,18 @@ async def add_events(engine: AsyncEngine, prefix: str, n: int) -> list[UUID]:
 
 async def unsent(engine: AsyncEngine, prefix: str) -> int:
     async with engine.connect() as c:
-        q = sa.select(sa.func.count()).where(tables.outbox.c.published_at.is_(None), tables.outbox.c.topic.like(prefix + "%"))
+        q = sa.select(sa.func.count()).where(
+            tables.outbox.c.published_at.is_(None), tables.outbox.c.topic.like(prefix + "%")
+        )
         return int((await c.execute(q)).scalar_one())
 
 
 async def read_all(prefix: str, expected: int, timeout: float = 20.0):  # type: ignore[no-untyped-def]
     consumer = AIOKafkaConsumer(
-        prefix + "connector.connected", bootstrap_servers=BROKER, group_id=None, auto_offset_reset="earliest"
+        prefix + "connector.connected",
+        bootstrap_servers=BROKER,
+        group_id=None,
+        auto_offset_reset="earliest",
     )
     await consumer.start()
     got = []
@@ -91,7 +96,9 @@ async def read_all(prefix: str, expected: int, timeout: float = 20.0):  # type: 
 
 
 def relay(engine: AsyncEngine, producer: KafkaProducer, prefix: str, **kw):  # type: ignore[no-untyped-def]
-    return OutboxRelay(lambda: SqlUnitOfWork(engine, codec=EventCodec(prefix)), producer, FrozenClock(NOW), **kw)
+    return OutboxRelay(
+        lambda: SqlUnitOfWork(engine, codec=EventCodec(prefix)), producer, FrozenClock(NOW), **kw
+    )
 
 
 async def drain(*relays: OutboxRelay) -> int:
@@ -103,11 +110,16 @@ async def drain(*relays: OutboxRelay) -> int:
             return sent
 
 
-async def test_a_row_reaches_the_topic_exactly_once_even_with_two_relays(app_engine: AsyncEngine, topics: str) -> None:
+async def test_a_row_reaches_the_topic_exactly_once_even_with_two_relays(
+    app_engine: AsyncEngine, topics: str
+) -> None:
     ids = await add_events(app_engine, topics, 45)
     p1, p2 = KafkaProducer(BROKER), KafkaProducer(BROKER)
     try:
-        sent = await drain(relay(app_engine, p1, topics, batch_size=10), relay(app_engine, p2, topics, batch_size=10))
+        sent = await drain(
+            relay(app_engine, p1, topics, batch_size=10),
+            relay(app_engine, p2, topics, batch_size=10),
+        )
     finally:
         await p1.stop()
         await p2.stop()
@@ -130,16 +142,26 @@ async def test_envelope_key_and_headers(app_engine: AsyncEngine, topics: str) ->
     assert msg.key == str(UUID(int=1)).encode() == body["user_id"].encode()
     assert body["event_type"] == "connector.connected" and body["schema_version"] == "1.0"
     assert body["producer"] == "connector-service" and body["event_id"] == str(event_id)
-    assert body["correlation_id"] == "corr-0" and body["occurred_at"].startswith("2026-12-01T12:00:00")
+    assert body["correlation_id"] == "corr-0" and body["occurred_at"].startswith(
+        "2026-12-01T12:00:00"
+    )
     assert set(body) == {"event_type", "schema_version", "event_id", "occurred_at", "correlation_id", "producer",
                          "user_id", "app_id", "connection_id", "reconnect"}  # fmt: skip
     headers = {k: v.decode() for k, v in msg.headers}
-    assert headers == {"event_type": "connector.connected", "event_id": str(event_id), "correlation_id": "corr-0"}
+    assert headers == {
+        "event_type": "connector.connected",
+        "event_id": str(event_id),
+        "correlation_id": "corr-0",
+    }
 
 
-async def test_broker_down_keeps_rows_unsent_and_they_go_out_when_it_returns(app_engine: AsyncEngine, topics: str) -> None:
+async def test_broker_down_keeps_rows_unsent_and_they_go_out_when_it_returns(
+    app_engine: AsyncEngine, topics: str
+) -> None:
     await add_events(app_engine, topics, 5)
-    dead = KafkaProducer("127.0.0.1:1", request_timeout_ms=1000)  # a closed port, not the shared broker
+    dead = KafkaProducer(
+        "127.0.0.1:1", request_timeout_ms=1000
+    )  # a closed port, not the shared broker
     with pytest.raises(Exception):  # noqa: B017
         await asyncio.wait_for(relay(app_engine, dead, topics).relay_once(), 30)
     assert await unsent(app_engine, topics) == 5  # rolled back: nothing marked sent
@@ -152,7 +174,9 @@ async def test_broker_down_keeps_rows_unsent_and_they_go_out_when_it_returns(app
     assert len(await read_all(topics, 5)) == 5
 
 
-async def test_the_run_loop_backs_off_on_a_broker_error_and_stops_promptly(app_engine: AsyncEngine, topics: str) -> None:
+async def test_the_run_loop_backs_off_on_a_broker_error_and_stops_promptly(
+    app_engine: AsyncEngine, topics: str
+) -> None:
     await add_events(app_engine, topics, 2)
     dead = KafkaProducer("127.0.0.1:1", request_timeout_ms=500)
     stop = asyncio.Event()
@@ -172,7 +196,12 @@ async def test_the_run_loop_backs_off_on_a_broker_error_and_stops_promptly(app_e
 
 async def test_events_are_validated_against_the_strict_schema(app_engine: AsyncEngine) -> None:
     bad = events.OutboxEvent(
-        events.CONNECTED, UUID(int=1), uuid4(), NOW, None, {"user_id": UUID(int=1), "app_id": "github", "oops": 1}
+        events.CONNECTED,
+        UUID(int=1),
+        uuid4(),
+        NOW,
+        None,
+        {"user_id": UUID(int=1), "app_id": "github", "oops": 1},
     )
     async with SqlUnitOfWork(app_engine) as uow:
         with pytest.raises(Exception):  # noqa: B017  (pydantic: extra field and missing fields)
