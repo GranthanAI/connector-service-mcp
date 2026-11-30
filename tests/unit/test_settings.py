@@ -113,7 +113,8 @@ def test_each_unsafe_value_is_named(override: dict[str, str], name: str) -> None
 
 def test_github_credentials_are_not_required_when_github_is_disabled() -> None:
     assert (
-        problems(GITHUB_CLIENT_ID="", GITHUB_CLIENT_SECRET="", CONNECTOR_DISABLED_APPS="github") == []
+        problems(GITHUB_CLIENT_ID="", GITHUB_CLIENT_SECRET="", CONNECTOR_DISABLED_APPS="github")
+        == []
     )
 
 

@@ -8,3 +8,9 @@ class Clock(Protocol):
     def now(self) -> datetime:
         """Timezone-aware UTC."""
         ...
+
+
+class Probe(Protocol):
+    """A readiness check: returns when the dependency works, raises when it does not."""
+
+    async def __call__(self) -> None: ...

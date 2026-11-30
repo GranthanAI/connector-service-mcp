@@ -37,7 +37,12 @@ def test_nested_values_are_masked() -> None:
 
 
 def test_safe_keys_stay_visible() -> None:
-    event = {"error_code": "NEEDS_REAUTH", "status_code": 401, "app_id": "notion", "duration_ms": 12}
+    event = {
+        "error_code": "NEEDS_REAUTH",
+        "status_code": 401,
+        "app_id": "notion",
+        "duration_ms": 12,
+    }
     assert redact(event) == event
 
 
@@ -61,7 +66,9 @@ def test_structlog_processor_end_to_end() -> None:
         logger_factory=lambda *_: Sink(),
     )
     try:
-        structlog.get_logger().info("connected", app_id="github", access_token="AT-SECRET", note="Bearer LEAK123")
+        structlog.get_logger().info(
+            "connected", app_id="github", access_token="AT-SECRET", note="Bearer LEAK123"
+        )
     finally:
         structlog.reset_defaults()
     text = lines[0]

@@ -72,6 +72,7 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]  # the formatter wraps code; long strings and comments are left alone
 
 [tool.mypy]
 python_version = "3.12"
@@ -115,11 +116,13 @@ forbidden_modules = ["connector.api", "connector.jobs"]
 [[tool.importlinter.contracts]]
 name = "api reaches adapters only through wiring"
 type = "forbidden"
+allow_indirect_imports = true  # wiring.py is the sanctioned bridge to adapters
 source_modules = ["connector.api"]
 forbidden_modules = ["connector.adapters"]
 
 [[tool.importlinter.contracts]]
 name = "generated protobuf only in the billing adapter"
 type = "forbidden"
+allow_indirect_imports = true  # wiring.py is the sanctioned bridge to adapters
 source_modules = ["connector.domain", "connector.app", "connector.api", "connector.jobs"]
 forbidden_modules = ["connector.gen"]

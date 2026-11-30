@@ -26,11 +26,11 @@ def init_sentry(dsn: str, environment: str) -> bool:
     """Send errors to Sentry with secrets stripped. A no-op without a DSN."""
     if not dsn:
         return False
-    sentry_sdk.init(
+    sentry_sdk.init(  # type: ignore[call-arg,unused-ignore]
         dsn=dsn,
         environment=environment,
         send_default_pii=False,
-        before_send=sentry_before_send,  # type: ignore[arg-type]
+        before_send=sentry_before_send,  # type: ignore[arg-type,unused-ignore]
     )
     return True
 
@@ -55,7 +55,7 @@ def configure_logging() -> None:
 def metrics_payload() -> tuple[bytes, str]:
     if os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
         registry = CollectorRegistry()
-        multiprocess.MultiProcessCollector(registry)
+        multiprocess.MultiProcessCollector(registry)  # type: ignore[no-untyped-call]
         return generate_latest(registry), CONTENT_TYPE_LATEST
     return generate_latest(), CONTENT_TYPE_LATEST
 
@@ -75,18 +75,28 @@ TOOLS_LIST_SECONDS = Histogram(
 OAUTH_TOTAL = Counter("connector_oauth_total", "OAuth sign-in outcomes", ["app", "result"])
 REFRESH_TOTAL = Counter("connector_refresh_total", "Token refresh outcomes", ["app", "result"])
 BREAKER_STATE = Gauge(
-    "connector_breaker_state", "Circuit breaker: 0 closed, 1 half-open, 2 open", ["app"],
+    "connector_breaker_state",
+    "Circuit breaker: 0 closed, 1 half-open, 2 open",
+    ["app"],
     multiprocess_mode="livemax",
 )
 BULKHEAD_REJECTED = Counter(
-    "connector_bulkhead_rejected_total", "Calls refused because an app was at its concurrency cap", ["app"]
+    "connector_bulkhead_rejected_total",
+    "Calls refused because an app was at its concurrency cap",
+    ["app"],
 )
 RATE_LIMITED = Counter("connector_rate_limited_total", "Calls refused by a rate limit", ["bucket"])
-AUDIT_DROPPED = Counter("connector_audit_dropped_total", "Audit rows dropped because the queue was full")
-DECRYPT_FAILURES = Counter("connector_decrypt_failures_total", "Stored secrets that failed to decrypt")
+AUDIT_DROPPED = Counter(
+    "connector_audit_dropped_total", "Audit rows dropped because the queue was full"
+)
+DECRYPT_FAILURES = Counter(
+    "connector_decrypt_failures_total", "Stored secrets that failed to decrypt"
+)
 CONNECTIONS = Gauge(
-    "connector_connections", "Connections by app and status (refreshed every 5 min by the worker)",
-    ["app", "status"], multiprocess_mode="livemax",
+    "connector_connections",
+    "Connections by app and status (refreshed every 5 min by the worker)",
+    ["app", "status"],
+    multiprocess_mode="livemax",
 )
 OUTBOX_LAG_SECONDS = Gauge(
     "outbox_lag_seconds", "Age of the oldest unpublished outbox row", multiprocess_mode="livemax"
