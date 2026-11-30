@@ -262,15 +262,19 @@ class SqlJobs:
         )
         return (await self._c.execute(stmt)).rowcount == 1
 
-    async def claim(self, limit: int, now: datetime, lock_seconds: int) -> list[JobRecord]:
-        """Due queued jobs, plus running jobs whose lease ran out (a crashed worker). SKIP LOCKED."""
+    async def claim(
+        self, limit: int, now: datetime, lock_seconds: int, kinds: Sequence[str] | None = None
+    ) -> list[JobRecord]:
+        """Due queued jobs, plus running jobs whose lease ran out (a crashed worker). SKIP LOCKED.
+        With `kinds`, only jobs this worker has a handler for (a worker from an older release leaves new kinds alone)."""
         due = (
             sa.select(jobs.c.id)
             .where(
+                jobs.c.kind.in_(list(kinds)) if kinds is not None else sa.true(),
                 sa.or_(
                     sa.and_(jobs.c.status == "queued", jobs.c.run_at <= now),
                     sa.and_(jobs.c.status == "running", jobs.c.locked_until < now),
-                )
+                ),
             )
             .order_by(jobs.c.run_at, jobs.c.id)
             .limit(limit)

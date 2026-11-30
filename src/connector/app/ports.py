@@ -154,7 +154,9 @@ class JobRepo(Protocol):
         """False when a job with the same dedupe_key already exists."""
         ...
 
-    async def claim(self, limit: int, now: datetime, lock_seconds: int) -> list[JobRecord]:
+    async def claim(
+        self, limit: int, now: datetime, lock_seconds: int, kinds: Sequence[str] | None = None
+    ) -> list[JobRecord]:
         """FOR UPDATE SKIP LOCKED: two workers never get the same job."""
         ...
 

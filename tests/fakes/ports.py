@@ -40,7 +40,8 @@ from connector.app.records import (
     Sealed,
 )
 from connector.domain.connection import ConnStatus
-from connector.domain.errors import AlreadyConnected, DecryptError
+from connector.domain.errors import AlreadyConnected, BillingUnavailable, DecryptError
+from connector.domain.limits import PlanLimits
 from tests.support.clock import FrozenClock
 
 
@@ -291,12 +292,15 @@ class FakeJobs:
         )  # fmt: skip
         return True
 
-    async def claim(self, limit: int, now: datetime, lock_seconds: int) -> list[JobRecord]:
+    async def claim(
+        self, limit: int, now: datetime, lock_seconds: int, kinds: Sequence[str] | None = None
+    ) -> list[JobRecord]:
         due = sorted(
             (
                 j
                 for j in self._s.jobs.values()
-                if (j.status is JobStatus.QUEUED and j.run_at <= now)
+                if (kinds is None or j.kind in kinds)
+                and (j.status is JobStatus.QUEUED and j.run_at <= now)
                 or (
                     j.status is JobStatus.RUNNING
                     and j.locked_until is not None
@@ -498,3 +502,39 @@ class FakeCipher:
         if sealed.key_id != self._key_id or sealed.blob[:8] != hashlib.sha256(aad).digest()[:8]:
             raise DecryptError("cannot decrypt")
         return sealed.blob[8:]
+
+
+class FakeLimitsCache:
+    """Fresh limits (60 s in production) and last-known limits (24 h); the test controls expiry with expire_fresh()."""
+
+    def __init__(self) -> None:
+        self._fresh: dict[UUID, PlanLimits] = {}
+        self._last: dict[UUID, PlanLimits] = {}
+
+    async def get(self, user_id: UUID) -> PlanLimits | None:
+        return self._fresh.get(user_id)
+
+    async def get_last(self, user_id: UUID) -> PlanLimits | None:
+        return self._last.get(user_id)
+
+    async def put(self, user_id: UUID, limits: PlanLimits) -> None:
+        self._fresh[user_id] = limits
+        self._last[user_id] = limits
+
+    def expire_fresh(self) -> None:
+        self._fresh.clear()
+
+
+class FakeEntitlements:
+    """Answers with `limits`, or raises BillingUnavailable while `down` is set. Counts calls."""
+
+    def __init__(self, limits: PlanLimits | None = None) -> None:
+        self.limits = limits or PlanLimits(1, 0)
+        self.down = False
+        self.calls = 0
+
+    async def limits_for(self, user_id: UUID) -> PlanLimits:
+        self.calls += 1
+        if self.down:
+            raise BillingUnavailable("billing is down")
+        return self.limits

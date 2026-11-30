@@ -48,7 +48,9 @@ class JobRunner:
     async def run_once(self) -> int:
         """Claim up to `batch` due jobs and run them. Returns how many were run."""
         async with self._uow_factory() as uow:
-            claimed = await uow.jobs.claim(self._batch, self._clock.now(), self._lease)
+            claimed = await uow.jobs.claim(
+                self._batch, self._clock.now(), self._lease, list(self._handlers)
+            )
             await uow.commit()  # the lease is what keeps other workers off these jobs
         for job in claimed:
             await self._execute(job)

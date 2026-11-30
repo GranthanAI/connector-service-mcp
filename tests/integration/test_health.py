@@ -3,11 +3,9 @@ import time
 
 import httpx
 
-from connector.adapters.clock import SystemClock
 from connector.api.app_factory import create_app
 from connector.app.ports import Probe
-from connector.settings import Settings
-from connector.wiring import Container
+from tests.support.containers import fake_container, make_settings
 
 
 def ok() -> Probe:
@@ -32,8 +30,8 @@ def hanging() -> Probe:
 
 
 def client(**probes: Probe) -> httpx.AsyncClient:
-    settings = Settings(_env_file=None, READY_PROBE_TIMEOUT_SECONDS=0.2)  # type: ignore[call-arg]
-    container = Container(settings=settings, clock=SystemClock(), probes=probes)
+    container = fake_container(settings=make_settings(READY_PROBE_TIMEOUT_SECONDS=0.2))
+    container.probes = probes
     transport = httpx.ASGITransport(app=create_app(container))
     return httpx.AsyncClient(transport=transport, base_url="http://test")
 
