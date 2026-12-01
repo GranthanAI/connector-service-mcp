@@ -136,7 +136,7 @@ def make_container(
     outbound = OutboundHttp(5.0, allow_loopback_http=True)
     discovery = discovery or OAuthMetadataDiscovery(outbound, meta_cache)
     keys = keys or KeyBuilder()
-    clients = ClientResolver(
+    clients = clients or ClientResolver(
         settings,
         StaticClientResolver(settings),
         discovery,
@@ -147,7 +147,7 @@ def make_container(
         keys.dcr_lock,
         clock,
     )
-    token_endpoint = TokenClient(outbound, clock, settings.oauth_callback_url)
+    token_endpoint = token_endpoint or TokenClient(outbound, clock, settings.oauth_callback_url)
     metrics = metrics or PrometheusMetrics()
     token_service = TokenService(
         uow_factory, cipher, lock, keys.refresh_lock, clients, discovery, token_endpoint, clock, ids, metrics, tool_cache, catalog

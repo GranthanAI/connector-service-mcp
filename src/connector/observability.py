@@ -54,7 +54,11 @@ def configure_logging() -> None:
         logging.WARNING
     )  # its INFO lines carry full URLs, including query strings
     logging.getLogger("httpcore").setLevel(logging.WARNING)
-    for noisy in ("httpx2", "httpcore2", "mcp"):  # the MCP SDK and its HTTP client log URLs and session ids at INFO
+    for noisy in (
+        "httpx2",
+        "httpcore2",
+        "mcp",
+    ):  # the MCP SDK and its HTTP client log URLs and session ids at INFO
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 

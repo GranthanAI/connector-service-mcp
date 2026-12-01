@@ -96,9 +96,9 @@ class AuditBatchWriter:
                 if left <= 0 or (self._stopping and self._queue.empty()):
                     break
                 try:
-                    batch.append(await asyncio.wait_for(self._queue.get(), left))
+                    batch.append(await asyncio.wait_for(self._queue.get(), min(left, 0.1)))
                 except TimeoutError:
-                    break
+                    continue  # short slices, so stop() is noticed within 0.1 s and a half-full batch is still written
             if batch:
                 await self._write(batch)
 

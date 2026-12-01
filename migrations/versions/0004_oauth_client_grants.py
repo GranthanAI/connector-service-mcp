@@ -42,7 +42,9 @@ def downgrade() -> None:
     op.execute("DELETE FROM oauth_clients WHERE NOT is_current")  # one client per app again
     op.execute("ALTER TABLE oauth_clients DROP CONSTRAINT oauth_clients_source_check")
     op.execute("DELETE FROM oauth_clients WHERE source <> 'dcr'")
-    op.execute("ALTER TABLE oauth_clients ADD CONSTRAINT oauth_clients_source_check CHECK (source IN ('dcr'))")
+    op.execute(
+        "ALTER TABLE oauth_clients ADD CONSTRAINT oauth_clients_source_check CHECK (source IN ('dcr'))"
+    )
     op.execute("ALTER TABLE oauth_clients DROP CONSTRAINT oauth_clients_pkey")
     for column in ("broken_at", "is_current", "issuer", "redirect_uris"):
         op.execute(f"ALTER TABLE oauth_clients DROP COLUMN {column}")

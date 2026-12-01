@@ -343,23 +343,35 @@ Pure functions and immutable dataclasses; no I/O, no clock (time comes in as a p
 ### 4.1 Catalogue types (`domain/catalog.py`)
 
 ```python
-class Risk(StrEnum): READ = "read"; WRITE = "write"
-class AuthKind(StrEnum): OAUTH_STATIC = "oauth_static"; OAUTH_DISCOVERY = "oauth_discovery"
-class AdapterKind(StrEnum): REMOTE_MCP = "remote_mcp"; NATIVE = "native"
+class Risk(StrEnum):
+    READ = "read"
+    WRITE = "write"
+
+
+class AuthKind(StrEnum):
+    OAUTH_STATIC = "oauth_static"
+    OAUTH_DISCOVERY = "oauth_discovery"
+
+
+class AdapterKind(StrEnum):
+    REMOTE_MCP = "remote_mcp"
+    NATIVE = "native"
+
 
 @dataclass(frozen=True)
 class ToolSpec:
     remote_name: str
     risk: Risk
     user_selectable: bool = False
-    description: str | None = None          # overrides the server's
+    description: str | None = None  # overrides the server's
     when_to_use: str = ""
     when_not_to_use: str = ""
-    summary_template: str | None = None     # required when risk == WRITE
+    summary_template: str | None = None  # required when risk == WRITE
+
 
 @dataclass(frozen=True)
 class AppSpec:
-    app_id: str                              # ^[a-z][a-z0-9]{1,19}$
+    app_id: str  # ^[a-z][a-z0-9]{1,19}$
     name: str
     enabled: bool
     adapter: AdapterKind
@@ -367,16 +379,18 @@ class AppSpec:
     mcp_url: str | None
     allowed_hosts: frozenset[str]
     scopes: tuple[str, ...]
-    authorize_url: str | None                # static only
-    token_url: str | None                    # static only
-    revoke_kind: str | None                  # "github_grant" | "rfc7009" | None
-    tools: Mapping[str, ToolSpec]            # keyed by remote_name
+    authorize_url: str | None  # static only
+    token_url: str | None  # static only
+    revoke_kind: str | None  # "github_grant" | "rfc7009" | None
+    tools: Mapping[str, ToolSpec]  # keyed by remote_name
+
 
 @dataclass(frozen=True)
 class Catalog:
     version: str
     apps: Mapping[str, AppSpec]
-    def app(self, app_id: str) -> AppSpec: ...        # raises AppNotSupported
+
+    def app(self, app_id: str) -> AppSpec: ...  # raises AppNotSupported
 ```
 
 ### 4.2 Connection state machine (`domain/connection.py`)
@@ -459,29 +473,116 @@ PENDING ──approve──► APPROVED ──run ok──► DONE
 
 ```python
 class ConnectorError(Exception):
-    code: ClassVar[str]; http_status: ClassVar[int]; retryable: ClassVar[bool] = False
+    code: ClassVar[str]
+    http_status: ClassVar[int]
+    retryable: ClassVar[bool] = False
+
     def __init__(self, detail: str = "", **extra: Any) -> None: ...
 
-class AppNotSupported(ConnectorError):     code = "APP_NOT_SUPPORTED";     http_status = 404
-class ConnectorLimit(ConnectorError):      code = "CONNECTOR_LIMIT";       http_status = 403
-class AlreadyConnected(ConnectorError):    code = "ALREADY_CONNECTED";     http_status = 409
-class OAuthStateInvalid(ConnectorError):   code = "OAUTH_STATE_INVALID";   http_status = 400
-class OAuthDenied(ConnectorError):         code = "OAUTH_DENIED";          http_status = 400
-class OAuthExchangeFailed(ConnectorError): code = "OAUTH_EXCHANGE_FAILED"; http_status = 502
-class NotConnected(ConnectorError):        code = "NOT_CONNECTED";         http_status = 404
-class NeedsReauth(ConnectorError):         code = "NEEDS_REAUTH";          http_status = 409
-class ToolNotAllowed(ConnectorError):      code = "TOOL_NOT_ALLOWED";      http_status = 403
-class InvalidArgs(ConnectorError):         code = "INVALID_ARGS";          http_status = 422
-class ToolFailed(ConnectorError):          code = "TOOL_ERROR";            http_status = 422  # MCP isError=true
-class WriteNotInPlan(ConnectorError):      code = "WRITE_NOT_IN_PLAN";     http_status = 403
-class RateLimited(ConnectorError):         code = "RATE_LIMITED";          http_status = 429; retryable = True
-class AppRateLimited(ConnectorError):      code = "APP_RATE_LIMITED";      http_status = 429; retryable = True
-class AppUnavailable(ConnectorError):      code = "APP_UNAVAILABLE";       http_status = 502; retryable = True
-class CallTimeout(ConnectorError):         code = "TIMEOUT";               http_status = 504; retryable = True
-class ActionExpired(ConnectorError):       code = "ACTION_EXPIRED";        http_status = 410
-class ActionNotPending(ConnectorError):    code = "ACTION_NOT_PENDING";    http_status = 409
-class AppMisconfigured(ConnectorError):    code = "APP_MISCONFIGURED";     http_status = 500
-class WriteLimitReached(ConnectorError):   code = "WRITE_LIMIT_REACHED";    http_status = 429; retryable = True  # daily write limit used up; the day is the IST calendar day (phase 9)
+
+class AppNotSupported(ConnectorError):
+    code = "APP_NOT_SUPPORTED"
+    http_status = 404
+
+
+class ConnectorLimit(ConnectorError):
+    code = "CONNECTOR_LIMIT"
+    http_status = 403
+
+
+class AlreadyConnected(ConnectorError):
+    code = "ALREADY_CONNECTED"
+    http_status = 409
+
+
+class OAuthStateInvalid(ConnectorError):
+    code = "OAUTH_STATE_INVALID"
+    http_status = 400
+
+
+class OAuthDenied(ConnectorError):
+    code = "OAUTH_DENIED"
+    http_status = 400
+
+
+class OAuthExchangeFailed(ConnectorError):
+    code = "OAUTH_EXCHANGE_FAILED"
+    http_status = 502
+
+
+class NotConnected(ConnectorError):
+    code = "NOT_CONNECTED"
+    http_status = 404
+
+
+class NeedsReauth(ConnectorError):
+    code = "NEEDS_REAUTH"
+    http_status = 409
+
+
+class ToolNotAllowed(ConnectorError):
+    code = "TOOL_NOT_ALLOWED"
+    http_status = 403
+
+
+class InvalidArgs(ConnectorError):
+    code = "INVALID_ARGS"
+    http_status = 422
+
+
+class ToolFailed(ConnectorError):
+    code = "TOOL_ERROR"
+    http_status = 422  # MCP isError=true
+
+
+class WriteNotInPlan(ConnectorError):
+    code = "WRITE_NOT_IN_PLAN"
+    http_status = 403
+
+
+class RateLimited(ConnectorError):
+    code = "RATE_LIMITED"
+    http_status = 429
+    retryable = True
+
+
+class AppRateLimited(ConnectorError):
+    code = "APP_RATE_LIMITED"
+    http_status = 429
+    retryable = True
+
+
+class AppUnavailable(ConnectorError):
+    code = "APP_UNAVAILABLE"
+    http_status = 502
+    retryable = True
+
+
+class CallTimeout(ConnectorError):
+    code = "TIMEOUT"
+    http_status = 504
+    retryable = True
+
+
+class ActionExpired(ConnectorError):
+    code = "ACTION_EXPIRED"
+    http_status = 410
+
+
+class ActionNotPending(ConnectorError):
+    code = "ACTION_NOT_PENDING"
+    http_status = 409
+
+
+class AppMisconfigured(ConnectorError):
+    code = "APP_MISCONFIGURED"
+    http_status = 500
+
+
+class WriteLimitReached(ConnectorError):
+    code = "WRITE_LIMIT_REACHED"
+    http_status = 429
+    retryable = True  # daily write limit used up; the day is the IST calendar day (phase 9)
 ```
 
 A unit test checks that every subclass has a unique `code` and that the HLD's error table lists every code.
@@ -496,19 +597,30 @@ A unit test checks that every subclass has a unique `code` and that the HLD's er
 class Clock(Protocol):
     def now(self) -> datetime: ...
 
+
 class IdGenerator(Protocol):
-    def new(self) -> UUID: ...                                       # UUIDv7
+    def new(self) -> UUID: ...  # UUIDv7
+
 
 class SecretCipher(Protocol):
-    def encrypt(self, plaintext: bytes, aad: bytes) -> Sealed: ...   # Sealed(key_id, blob)
+    def encrypt(self, plaintext: bytes, aad: bytes) -> Sealed: ...  # Sealed(key_id, blob)
     def decrypt(self, sealed: Sealed, aad: bytes) -> bytes: ...
     def current_key_id(self) -> str: ...
 
-class UnitOfWork(Protocol):                                          # async context manager; commit/rollback
-    connections: ConnectionRepo; credentials: CredentialRepo; oauth_clients: OAuthClientRepo
-    conn_events: ConnectionEventRepo; actions: ActionRepo; outbox: OutboxRepo
-    inbox: InboxRepo; idempotency: IdempotencyRepo; jobs: JobRepo
+
+class UnitOfWork(Protocol):  # async context manager; commit/rollback
+    connections: ConnectionRepo
+    credentials: CredentialRepo
+    oauth_clients: OAuthClientRepo
+    conn_events: ConnectionEventRepo
+    actions: ActionRepo
+    outbox: OutboxRepo
+    inbox: InboxRepo
+    idempotency: IdempotencyRepo
+    jobs: JobRepo
+
     async def commit(self) -> None: ...
+
 
 class ConnectionRepo(Protocol):
     async def get(self, conn_id: UUID, *, for_update: bool = False) -> ConnectionRecord | None: ...
@@ -516,56 +628,89 @@ class ConnectionRepo(Protocol):
     async def list_for_user(self, user_id: UUID, *, live_only: bool) -> list[ConnectionRecord]: ...
     async def insert(self, rec: ConnectionRecord) -> None: ...
     async def update_status(self, conn_id: UUID, status: ConnStatus, at: datetime) -> None: ...
-    async def touch(self, conn_ids: Sequence[UUID], at: datetime) -> None: ...   # last_used_at, batched
+    async def touch(
+        self, conn_ids: Sequence[UUID], at: datetime
+    ) -> None: ...  # last_used_at, batched
+
 
 class CredentialRepo(Protocol):
     async def get(self, conn_id: UUID, *, for_update: bool = False) -> CredentialRecord | None: ...
     async def upsert(self, rec: CredentialRecord) -> None: ...
     async def delete(self, conn_id: UUID) -> None: ...
-    async def iter_by_key(self, key_id: str, batch: int) -> AsyncIterator[list[CredentialRecord]]: ...
+    async def iter_by_key(
+        self, key_id: str, batch: int
+    ) -> AsyncIterator[list[CredentialRecord]]: ...
+
 
 class OAuthStateStore(Protocol):
     async def put(self, digest: str, payload: OAuthStatePayload, ttl_s: int) -> None: ...
-    async def take(self, digest: str) -> OAuthStatePayload | None: ...          # GETDEL: single use
+    async def take(self, digest: str) -> OAuthStatePayload | None: ...  # GETDEL: single use
+
 
 class ToolCache(Protocol):
     async def get_user_tools(self, user_id: UUID) -> list[ExposedTool] | None: ...
     async def set_user_tools(self, user_id: UUID, tools: list[ExposedTool], ttl_s: int) -> None: ...
-    async def get_remote_tools(self, conn_id: UUID, catalog_version: str) -> list[RemoteTool] | None: ...
-    async def set_remote_tools(self, conn_id: UUID, catalog_version: str, tools: list[RemoteTool]) -> None: ...
+    async def get_remote_tools(
+        self, conn_id: UUID, catalog_version: str
+    ) -> list[RemoteTool] | None: ...
+    async def set_remote_tools(
+        self, conn_id: UUID, catalog_version: str, tools: list[RemoteTool]
+    ) -> None: ...
     async def bump_user_generation(self, user_id: UUID) -> None: ...
+
 
 class DistributedLock(Protocol):
     def hold(self, key: str, ttl_ms: int, wait_ms: int) -> AbstractAsyncContextManager[bool]: ...
 
+
 class RateLimiter(Protocol):
-    async def take(self, bucket: str, key: str) -> RateDecision: ...             # allowed, retry_after_s
+    async def take(self, bucket: str, key: str) -> RateDecision: ...  # allowed, retry_after_s
+
+
 class ConcurrencyLimiter(Protocol):
     def slot(self, key: str, limit: int, ttl_ms: int) -> AbstractAsyncContextManager[bool]: ...
 
+
 class EntitlementsPort(Protocol):
-    async def limits_for(self, user_id: UUID) -> PlanLimits: ...                 # raises BillingUnavailable
+    async def limits_for(self, user_id: UUID) -> PlanLimits: ...  # raises BillingUnavailable
+
 
 class OAuthDiscovery(Protocol):
     async def discover(self, app: AppSpec) -> AuthServerMeta: ...
+
+
 class OAuthClientResolver(Protocol):
-    async def client_for(self, app: AppSpec) -> OAuthClient: ...                 # static, or DCR (registers once)
+    async def client_for(self, app: AppSpec) -> OAuthClient: ...  # static, or DCR (registers once)
+
+
 class TokenEndpoint(Protocol):
-    async def exchange(self, app: AppSpec, client: OAuthClient, meta: AuthServerMeta, code: str, verifier: str) -> TokenSet: ...
-    async def refresh(self, app: AppSpec, client: OAuthClient, meta: AuthServerMeta, refresh_token: str) -> TokenSet: ...
-    async def revoke(self, app: AppSpec, client: OAuthClient, meta: AuthServerMeta, token: TokenSet) -> None: ...
+    async def exchange(
+        self, app: AppSpec, client: OAuthClient, meta: AuthServerMeta, code: str, verifier: str
+    ) -> TokenSet: ...
+    async def refresh(
+        self, app: AppSpec, client: OAuthClient, meta: AuthServerMeta, refresh_token: str
+    ) -> TokenSet: ...
+    async def revoke(
+        self, app: AppSpec, client: OAuthClient, meta: AuthServerMeta, token: TokenSet
+    ) -> None: ...
+
+
 class AccountInfo(Protocol):
     async def label(self, app: AppSpec, token: TokenSet) -> AccountLabel: ...
 
-class ConnectorAdapter(Protocol):                                                 # one per AdapterKind
+
+class ConnectorAdapter(Protocol):  # one per AdapterKind
     async def list_tools(self, app: AppSpec, token: TokenSet) -> list[RemoteTool]: ...
-    async def call_tool(self, app: AppSpec, token: TokenSet, name: str, args: Mapping[str, Any],
-                        timeout_s: float) -> RemoteResult: ...
+    async def call_tool(
+        self, app: AppSpec, token: TokenSet, name: str, args: Mapping[str, Any], timeout_s: float
+    ) -> RemoteResult: ...
+
 
 class AuditSink(Protocol):
-    def record(self, row: ToolCallRecord) -> None: ...                           # non-blocking
+    def record(self, row: ToolCallRecord) -> None: ...  # non-blocking
 
-class Metrics(Protocol):                                                          # thin wrapper so app/ stays pure
+
+class Metrics(Protocol):  # thin wrapper so app/ stays pure
     def tool_call(self, app: str, tool: str, status: str, seconds: float) -> None: ...
     def oauth(self, app: str, result: str) -> None: ...
     def refresh(self, app: str, result: str) -> None: ...
@@ -724,12 +869,17 @@ after first authorization, so `proactive_refresh` also refreshes any active conn
 ### 6.5 MCP (`adapters/mcp/`)
 
 ```python
-class PerCallSessionFactory:                       # implements McpSessionFactory
+class PerCallSessionFactory:  # implements McpSessionFactory
     @asynccontextmanager
-    async def open(self, app: AppSpec, token: TokenSet, timeout_s: float) -> AsyncIterator[ClientSession]:
-        async with streamablehttp_client(app.mcp_url,
-                                         headers={"Authorization": f"Bearer {token.access_token}"},
-                                         timeout=timeout_s, sse_read_timeout=timeout_s) as (read, write, _):
+    async def open(
+        self, app: AppSpec, token: TokenSet, timeout_s: float
+    ) -> AsyncIterator[ClientSession]:
+        async with streamablehttp_client(
+            app.mcp_url,
+            headers={"Authorization": f"Bearer {token.access_token}"},
+            timeout=timeout_s,
+            sse_read_timeout=timeout_s,
+        ) as (read, write, _):
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 yield session
@@ -798,16 +948,23 @@ The gateway serves everything under `/api/v1`, so a browser or the frontend sees
 class ListToolsIn(BaseModel):
     user_id: UUID
 
+
 class ToolOut(BaseModel):
-    name: str; app_id: str; description: str
+    name: str
+    app_id: str
+    description: str
     parameters: dict[str, Any]
-    when_to_use: str = ""; when_not_to_use: str = ""; user_description: str = ""
+    when_to_use: str = ""
+    when_not_to_use: str = ""
+    user_description: str = ""
     user_selectable: bool = False
     risk: Literal["read", "write"]
+
 
 class ListToolsOut(BaseModel):
     catalog_version: str
     tools: list[ToolOut]
+
 
 class CallToolIn(BaseModel):
     user_id: UUID
@@ -817,14 +974,22 @@ class CallToolIn(BaseModel):
     conversation_id: str | None = None
     trace_id: str | None = None
 
+
 class CallToolOk(BaseModel):
     status: Literal["ok"] = "ok"
-    app_id: str; tool: str
-    content: str; truncated: bool; result_chars: int
+    app_id: str
+    tool: str
+    content: str
+    truncated: bool
+    result_chars: int
+
 
 class CallToolConfirm(BaseModel):
     status: Literal["confirmation_required"] = "confirmation_required"
-    action_id: UUID; app_id: str; summary: str; expires_at: datetime
+    action_id: UUID
+    app_id: str
+    summary: str
+    expires_at: datetime
 ```
 
 | Method and path | Caller | Notes |

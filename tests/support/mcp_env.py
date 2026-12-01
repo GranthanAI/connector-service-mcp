@@ -185,7 +185,9 @@ async def mcp_env(
         limits_cache=FakeLimitsCache(),
         lock=ValkeyLock(valkey),
         rate_limiter=ValkeyRateLimiter(
-            valkey, keys, default_buckets(settings.RATE_TOOL_CALLS_PER_MIN, 10)
+            valkey,
+            keys,
+            default_buckets(settings.RATE_TOOL_CALLS_PER_MIN, 10, settings.RATE_TOOL_LISTS_PER_MIN),
         ),
         concurrency=ValkeyConcurrencyLimiter(valkey),
         metrics=e.metrics,
