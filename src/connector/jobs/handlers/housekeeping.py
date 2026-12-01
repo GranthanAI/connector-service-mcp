@@ -41,7 +41,9 @@ async def purge_sweep(ctx: JobContext) -> None:
     swept = failed = 0
     for user_id in users:
         try:
-            result = await deps.purge_user(user_id, f"sweep:{day}")
+            result = await deps.purge_user(
+                user_id, f"sweep:{day}:{user_id}"
+            )  # one inbox row per user and day
         except Exception as exc:  # one user failing never stops the others
             failed += 1
             log.warning("purge_sweep_user_failed", error=type(exc).__name__)
