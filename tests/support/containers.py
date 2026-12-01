@@ -97,6 +97,7 @@ def make_container(
     notion_overrides: dict[str, object] | None = None,
     meta_cache: OAuthMetaCache | None = None,
     metrics: Metrics | None = None,
+    keys: KeyBuilder | None = None,
 ) -> Container:
     settings = settings or make_settings()
     clock = clock or FrozenClock()
@@ -118,7 +119,7 @@ def make_container(
     lock = lock or FakeLock()
     outbound = OutboundHttp(5.0, allow_loopback_http=True)
     discovery = OAuthMetadataDiscovery(outbound, meta_cache)
-    keys = KeyBuilder()
+    keys = keys or KeyBuilder()
     clients = ClientResolver(
         settings,
         StaticClientResolver(settings),

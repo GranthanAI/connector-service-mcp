@@ -443,8 +443,14 @@ async def test_an_app_with_no_client_configured_is_disabled_and_refused(
         user = str(uuid4())
         headers = {"X-Gateway-Secret": GATEWAY_SECRET, "X-User-Id": user}
         apps = (await client.get("/connectors/v1/apps", headers=headers)).json()["apps"]
-        assert {a["app_id"]: a["enabled"] for a in apps} == {"github": False, "notion": False}
-        for app_id in ("github", "notion", "nope"):
+        assert {a["app_id"]: a["enabled"] for a in apps} == {
+            "github": False,
+            "notion": True,
+        }  # Notion needs no configured client (discovery + registration)
+        for app_id in (
+            "github",
+            "nope",
+        ):  # (Notion would start real discovery: covered with the fake server elsewhere)
             r = await client.post(
                 f"/connectors/v1/apps/{app_id}/connect",
                 headers={**headers, "Idempotency-Key": "k"},

@@ -646,6 +646,9 @@ class FakeTokenEndpoint:
         self.exchanges: list[dict[str, str]] = []
         self.revoked: list[str] = []
         self.revoke_fail: Exception | None = None
+        self.refreshes: list[dict[str, str]] = []
+        self.refresh_fail: Exception | None = None
+        self.refresh_expires: datetime | None = None
 
     async def exchange(
         self, app: AppSpec, client: OAuthClient, meta: AuthServerMeta, code: str, verifier: str
@@ -658,7 +661,13 @@ class FakeTokenEndpoint:
     async def refresh(
         self, app: AppSpec, client: OAuthClient, meta: AuthServerMeta, refresh_token: str
     ) -> TokenSet:
-        raise NotImplementedError
+        self.refreshes.append(
+            {"app": app.app_id, "client_id": client.client_id, "refresh_token": refresh_token}
+        )
+        if self.refresh_fail is not None:
+            raise self.refresh_fail
+        n = len(self.refreshes)
+        return TokenSet(f"AT-{n}", f"RT-{n}", self.refresh_expires, None)
 
     async def revoke(
         self, app: AppSpec, client: OAuthClient, meta: AuthServerMeta, token: TokenSet

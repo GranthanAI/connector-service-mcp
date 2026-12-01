@@ -90,23 +90,23 @@ class TokenService:
         tokens = self._open(conn, rec)
         if not force and not needs_refresh(tokens, self._clock.now()):
             return tokens
-        seen = rec.updated_at
+        seen = (
+            rec.access_token.blob
+        )  # a new refresh seals a new blob (fresh nonce), so this tells us someone else refreshed
         async with self._lock.hold(self._lock_key(conn.id), LOCK_TTL_MS, LOCK_WAIT_MS) as got:
             if (
                 not got
             ):  # another instance holds it: use what it stored if it finished, else try again later
                 rec2 = await self._read(conn.id)
                 tokens2 = self._open(conn, rec2)
-                if rec2.updated_at != seen or not needs_refresh(tokens2, self._clock.now()):
+                if rec2.access_token.blob != seen or not needs_refresh(tokens2, self._clock.now()):
                     return tokens2
                 raise AppUnavailable("another refresh is in progress")
             return await self._refresh_locked(conn, seen, force)
 
     # --- inside the lock ---
 
-    async def _refresh_locked(
-        self, conn: ConnectionRecord, seen: datetime, force: bool
-    ) -> TokenSet:
+    async def _refresh_locked(self, conn: ConnectionRecord, seen: bytes, force: bool) -> TokenSet:
         async with self._uow_factory() as uow:
             current = await uow.connections.get(conn.id)
             rec = await uow.credentials.get(conn.id)
@@ -116,7 +116,9 @@ class TokenService:
             raise NeedsReauth("no stored credentials")
         old = self._open(current, rec)
         # Double-check: someone refreshed while we waited for the lock.
-        if rec.updated_at != seen or (not force and not needs_refresh(old, self._clock.now())):
+        if rec.access_token.blob != seen or (
+            not force and not needs_refresh(old, self._clock.now())
+        ):
             return old
         app = self._catalog.app(current.app_id)
         if old.refresh_token is None:
