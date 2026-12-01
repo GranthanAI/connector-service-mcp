@@ -6,6 +6,7 @@ as Free (1 connector, 0 writes) and a warning is logged once per process.
 """
 
 from collections.abc import Mapping
+from typing import Any
 from uuid import UUID
 
 import grpc
@@ -24,24 +25,35 @@ _warned_missing = False
 
 class BillingGrpcClient:
     def __init__(self, target: str, token: str, *, deadline_s: float = DEADLINE_S) -> None:
-        self._channel = grpc.aio.insecure_channel(target)
-        self._stub = billing_pb2_grpc.BillingInternalStub(self._channel)
+        self._target = target
+        self._channel: grpc.aio.Channel | None = None
+        self._stub: Any = None  # the generated stub's own typing does not cover aio calls
         self._token = token
         self._deadline = deadline_s
 
+    def _stub_in_this_loop(self) -> Any:
+        """The channel is made on first use, inside the serving event loop. uvicorn imports the app (and so builds
+        this client) before its loop exists, and a grpc.aio channel is tied to the loop it was created in."""
+        if self._stub is None:
+            self._channel = grpc.aio.insecure_channel(self._target)
+            self._stub = billing_pb2_grpc.BillingInternalStub(self._channel)
+        return self._stub
+
     async def close(self) -> None:
-        await self._channel.close(None)
+        if self._channel is not None:
+            await self._channel.close(None)
+            self._channel, self._stub = None, None
 
     async def limits_for(self, user_id: UUID) -> PlanLimits:
-        metadata = [("authorization", f"Bearer {self._token}")]
+        metadata: list[tuple[str, str | bytes]] = [("authorization", f"Bearer {self._token}")]
         if cid := current_correlation_id():
             metadata.append(("x-correlation-id", cid))
         request = billing_pb2.GetEntitlementsRequest(user_id=str(user_id))
         code = "UNKNOWN"
         for _attempt in range(2):  # one retry, on UNAVAILABLE only
             try:
-                response = await self._stub.GetEntitlements(
-                    request, timeout=self._deadline, metadata=metadata
+                response = await self._stub_in_this_loop().GetEntitlements(
+                    request, timeout=self._deadline, metadata=tuple(metadata)
                 )
                 return _limits(response.limits)
             except grpc.aio.AioRpcError as exc:
