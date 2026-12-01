@@ -53,6 +53,7 @@ class AppSpec:
     revoke_kind: str | None  # "github_grant" | "rfc7009" | None
     tools: Mapping[str, ToolSpec]  # keyed by remote_name
     account_label_from: str | None = None
+    api_base_url: str | None = None  # the app's REST API (account label, grant revoke)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "allowed_hosts", frozenset(self.allowed_hosts))

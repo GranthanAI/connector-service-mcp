@@ -45,6 +45,12 @@ class PlanGate:
             raise AppUnavailable("billing")
         return limits
 
+    async def listing(self, user_id: UUID) -> tuple[PlanLimits, bool]:
+        """(limits, known). known is False when billing is down and nothing is cached: the limits are then a stand-in
+        and the UI should not show a count."""
+        limits = await self._known(user_id)
+        return (limits, True) if limits is not None else (UNKNOWN_LIMITS, False)
+
     async def for_listing(self, user_id: UUID) -> PlanLimits:
         return await self._known(user_id) or UNKNOWN_LIMITS
 

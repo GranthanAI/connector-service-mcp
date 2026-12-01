@@ -1,6 +1,5 @@
 """ListConnections and Disconnect (LLD 5.3). Nothing here ever returns a credential field."""
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -9,18 +8,19 @@ from uuid import UUID
 import structlog
 
 from connector.app import events
-from connector.app.aad import aad_credentials, aad_job_payload
+from connector.app.aad import aad_credentials
 from connector.app.context import RequestContext
 from connector.app.events import DisconnectReason
 from connector.app.ports import Clock, IdGenerator, SecretCipher, ToolCache, UnitOfWork
 from connector.app.records import ConnectionEventRecord, ConnectionRecord, CredentialRecord
+from connector.app.revoke_queue import queue_revoke
 from connector.domain.catalog import Catalog
 from connector.domain.connection import Connection, ConnEvent, ConnStatus
 from connector.domain.errors import DecryptError, NotConnected
 from connector.domain.ids import ConnectionId, UserId
+from connector.domain.tokens import TokenSet
 
 log = structlog.get_logger("connector.connections")
-REVOKE_ATTEMPTS = 6
 
 
 @dataclass(frozen=True)
@@ -152,7 +152,6 @@ class Disconnect:
     async def _queue_revoke(
         self, uow: UnitOfWork, rec: ConnectionRecord, creds: CredentialRecord, now: datetime
     ) -> None:
-        dedupe = f"revoke:{rec.id}"
         try:
             access = self._cipher.decrypt(
                 creds.access_token, aad_credentials(rec.id, rec.user_id, "access")
@@ -168,19 +167,16 @@ class Disconnect:
             # The user must still be able to disconnect; without readable tokens there is nothing to revoke at the app.
             log.error("disconnect_cannot_read_credentials", connection_id=str(rec.id))
             return
-        payload = json.dumps(
-            {
-                "access_token": access.decode(),
-                "refresh_token": refresh.decode() if refresh else None,
-                "expires_at": creds.expires_at.isoformat() if creds.expires_at else None,
-            }
-        ).encode()
-        sealed = self._cipher.encrypt(payload, aad_job_payload("revoke", dedupe))
-        await uow.jobs.enqueue(
-            "revoke",
-            {"connection_id": str(rec.id), "user_id": str(rec.user_id), "app_id": rec.app_id},
+        tokens = TokenSet(
+            access.decode(), refresh.decode() if refresh else None, creds.expires_at, None
+        )
+        await queue_revoke(
+            uow,
+            self._cipher,
             now,
-            dedupe_key=dedupe,
-            payload_sealed=sealed,
-            max_attempts=REVOKE_ATTEMPTS,
+            ref_id=rec.id,
+            user_id=rec.user_id,
+            app_id=rec.app_id,
+            tokens=tokens,
+            connection_id=rec.id,
         )

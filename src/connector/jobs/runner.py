@@ -13,7 +13,7 @@ import structlog
 
 from connector.app.ports import Clock, SecretCipher, UnitOfWork
 from connector.app.records import JobRecord
-from connector.jobs.handlers import Handler, JobContext
+from connector.jobs.handlers import Handler, JobContext, JobDeps
 
 log = structlog.get_logger("connector.jobs")
 BASE_BACKOFF_S = 60
@@ -36,7 +36,9 @@ class JobRunner:
         lease_seconds: int = 120,
         batch: int = 5,
         poll_seconds: float = 1.0,
+        deps: JobDeps | None = None,
     ) -> None:
+        self._deps = deps
         self._uow_factory = uow_factory
         self._clock = clock
         self._cipher = cipher
@@ -62,13 +64,15 @@ class JobRunner:
             if handler is None:
                 raise LookupError(f"no handler for job kind {job.kind!r}")
             async with self._uow_factory() as uow:
-                await handler(JobContext(job, uow, self._clock, self._cipher))
+                await handler(JobContext(job, uow, self._clock, self._cipher, self._deps))
                 await uow.jobs.complete(job.id)
                 await uow.commit()
         except Exception as exc:
             retry_at = self._clock.now() + timedelta(seconds=backoff_seconds(job.attempts))
             async with self._uow_factory() as uow:
                 await uow.jobs.retry_or_die(job.id, f"{type(exc).__name__}: {exc}", retry_at)
+                if job.attempts >= job.max_attempts:
+                    await uow.jobs.clear_payload(job.id)  # a dead job must not keep sealed tokens
                 await uow.commit()
             if job.attempts >= job.max_attempts:
                 log.error("job_dead", job_id=job.id, kind=job.kind, attempts=job.attempts)

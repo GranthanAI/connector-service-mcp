@@ -22,8 +22,6 @@ from connector.app.aad import aad_credentials, aad_job_payload
 from connector.app.records import ConnectionRecord, CredentialRecord
 from connector.domain.connection import ConnStatus
 from connector.domain.limits import PlanLimits
-from connector.jobs.handlers import load_all
-from connector.jobs.runner import JobRunner
 from tests.fakes.ports import FakeEntitlements, FakeLimitsCache
 from tests.support import infra
 from tests.support.clock import FrozenClock
@@ -342,34 +340,6 @@ async def test_a_needs_reauth_connection_can_be_disconnected(env: Env) -> None:
             await c.execute(sa.select(tables.connections).where(tables.connections.c.id == conn))
         ).one()
         assert row.status == "revoked" and row.needs_reauth_since is None and row.revoked_at == NOW
-
-
-async def test_the_revoke_stub_reads_the_payload_deletes_it_and_finishes(
-    env: Env, app_engine: AsyncEngine
-) -> None:
-    user = uuid4()
-    conn = await env.connect(user, "github")
-    await env.client.delete(f"/connectors/v1/connections/{conn}", headers=env.headers(user))
-    runner = JobRunner(
-        lambda: SqlUnitOfWork(app_engine),
-        FrozenClock(NOW),
-        CIPHER,
-        {"revoke": load_all()["revoke"]},
-    )
-    while await runner.run_once():  # other tests in this database left revoke jobs too
-        pass
-    async with env.engine.connect() as c:
-        job = (
-            await c.execute(
-                sa.select(tables.jobs).where(tables.jobs.c.dedupe_key == f"revoke:{conn}")
-            )
-        ).one()
-    assert (
-        job.status == "done"
-        and job.payload_sealed is None
-        and job.payload_key_id is None
-        and job.payload == {}
-    )
 
 
 async def test_a_connection_whose_credentials_cannot_be_read_can_still_be_disconnected(

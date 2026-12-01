@@ -62,6 +62,12 @@ class Settings(BaseSettings):
     PUBLIC_BASE_URL: str = DEV_PUBLIC_BASE_URL
     FRONTEND_URL: str = DEV_FRONTEND_URL
 
+    # --- OAuth ---
+    # The redirect_uri sent to every app. Empty means {PUBLIC_BASE_URL}/connectors/oauth/callback (through the gateway).
+    # In dev, until the gateway route exists: http://127.0.0.1:8011/connectors/v1/oauth/callback
+    OAUTH_CALLBACK_URL: str = ""
+    OUTBOUND_TIMEOUT_S: float = 10.0
+
     # --- Apps ---
     GITHUB_CLIENT_ID: str = ""  # GitHub is disabled when empty
     GITHUB_CLIENT_SECRET: str = ""
@@ -91,6 +97,13 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.ENV.strip().lower() in {"prod", "production"}
+
+    @property
+    def oauth_callback_url(self) -> str:
+        return (
+            self.OAUTH_CALLBACK_URL.strip()
+            or f"{self.PUBLIC_BASE_URL.rstrip('/')}/connectors/oauth/callback"
+        )
 
     @property
     def disabled_apps(self) -> frozenset[str]:
@@ -156,6 +169,10 @@ class Settings(BaseSettings):
         frontend = urlparse(self.FRONTEND_URL)
         if frontend.scheme != "https" or (frontend.hostname or "") in _LOCAL_HOSTS:
             problems.append("FRONTEND_URL must be an https URL that is not localhost")
+
+        callback = urlparse(self.oauth_callback_url)
+        if callback.scheme != "https" or (callback.hostname or "") in _LOCAL_HOSTS:
+            problems.append("OAUTH_CALLBACK_URL must be an https URL that is not localhost")
 
         github_enabled = "github" not in self.disabled_apps
         if github_enabled and (

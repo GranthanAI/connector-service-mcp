@@ -102,6 +102,7 @@ def _build_app(app_id: str, body: dict[str, Any]) -> AppSpec:
         revoke_kind=body.get("revoke_kind"),
         tools=tools,
         account_label_from=body.get("account_label_from"),
+        api_base_url=body.get("api_base_url"),
     )
 
 
@@ -109,6 +110,6 @@ def _host_problems(app_id: str, body: dict[str, Any]) -> list[str]:
     allowed = frozenset(body["allowed_hosts"])
     return [
         f"{app_id}: {field} is not covered by allowed_hosts"
-        for field in ("mcp_url", "authorize_url", "token_url")
+        for field in ("mcp_url", "authorize_url", "token_url", "api_base_url")
         if body.get(field) and not host_allowed(body[field], allowed)
     ]

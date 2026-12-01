@@ -15,5 +15,6 @@ async def list_apps(container: ContainerDep, ctx: UserContext, response: Respons
         catalog_version=view.catalog_version,
         connections_used=view.connections_used,
         connections_allowed=view.connections_allowed,
+        limits_known=view.limits_known,
         apps=[AppOut(**vars(a)) for a in view.apps],
     )

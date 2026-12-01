@@ -19,7 +19,12 @@ class AppOut(BaseModel):
 class AppsOut(BaseModel):
     catalog_version: str
     connections_used: int
-    connections_allowed: int | None  # null = unlimited
+    connections_allowed: (
+        int | None
+    )  # null = unlimited (limits_known true) or not known (limits_known false)
+    limits_known: bool = (
+        True  # false: billing was unreachable and nothing was cached; hide the count
+    )
     apps: list[AppOut]
 
 
@@ -36,3 +41,11 @@ class ConnectionOut(BaseModel):
 
 class ConnectionsOut(BaseModel):
     connections: list[ConnectionOut]
+
+
+class ConnectIn(BaseModel):
+    return_to: str | None = None  # only /settings/connectors and below are honoured
+
+
+class ConnectOut(BaseModel):
+    authorize_url: str

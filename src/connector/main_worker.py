@@ -29,7 +29,13 @@ async def run() -> int:
     from connector.adapters.kafka.outbox_relay import OutboxRelay
 
     relay = OutboxRelay(container.uow_factory, container.producer, container.clock)
-    runner = JobRunner(container.uow_factory, container.clock, container.cipher, load_all())
+    runner = JobRunner(
+        container.uow_factory,
+        container.clock,
+        container.cipher,
+        load_all(),
+        deps=container.job_deps,
+    )
     scheduler = Scheduler(
         container.uow_factory,
         container.clock,

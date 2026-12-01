@@ -1,0 +1,15 @@
+"""Metrics port over the Prometheus metrics defined in observability.py."""
+
+from connector.observability import OAUTH_TOTAL, REFRESH_TOTAL, TOOL_CALL_SECONDS, TOOL_CALLS
+
+
+class PrometheusMetrics:
+    def tool_call(self, app: str, tool: str, status: str, seconds: float) -> None:
+        TOOL_CALLS.labels(app, tool, status).inc()
+        TOOL_CALL_SECONDS.labels(app).observe(seconds)
+
+    def oauth(self, app: str, result: str) -> None:
+        OAUTH_TOTAL.labels(app, result).inc()
+
+    def refresh(self, app: str, result: str) -> None:
+        REFRESH_TOTAL.labels(app, result).inc()

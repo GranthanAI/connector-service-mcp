@@ -36,6 +36,7 @@ apps:
     auth: oauth_static
     authorize_url: https://github.com/login/oauth/authorize
     token_url: https://github.com/login/oauth/access_token
+    api_base_url: https://api.github.com
     scopes: [read:user, repo]
     allowed_hosts: [github.com, api.github.com, api.githubcopilot.com]
     revoke_kind: github_grant

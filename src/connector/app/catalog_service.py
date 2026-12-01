@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from connector.app.plan_gate import PlanGate
-from connector.app.ports import UnitOfWork
+from connector.app.ports import OAuthClientResolver, UnitOfWork
 from connector.domain.catalog import Catalog
 from connector.domain.connection import ConnStatus
 
@@ -24,14 +24,20 @@ class AppView:
 class AppsView:
     catalog_version: str
     connections_used: int
-    connections_allowed: int | None  # None = unlimited
+    connections_allowed: int | None  # None = unlimited, or unknown when limits_known is False
+    limits_known: bool
     apps: list[AppView]
 
 
 class ListApps:
     def __init__(
-        self, catalog: Catalog, uow_factory: Callable[[], UnitOfWork], plan_gate: PlanGate
+        self,
+        catalog: Catalog,
+        uow_factory: Callable[[], UnitOfWork],
+        plan_gate: PlanGate,
+        clients: OAuthClientResolver,
     ) -> None:
+        self._clients = clients
         self._catalog = catalog
         self._uow_factory = uow_factory
         self._plan_gate = plan_gate
@@ -39,7 +45,7 @@ class ListApps:
     async def __call__(self, user_id: UUID) -> AppsView:
         async with self._uow_factory() as uow:
             live = await uow.connections.list_for_user(user_id, live_only=True)
-        limits = await self._plan_gate.for_listing(user_id)
+        limits, known = await self._plan_gate.listing(user_id)
         by_app = {c.app_id: c for c in live}
         apps = []
         for spec in self._catalog.apps.values():
@@ -53,11 +59,11 @@ class ListApps:
                 AppView(
                     app_id=spec.app_id,
                     name=spec.name,
-                    enabled=spec.enabled,
+                    enabled=spec.enabled and self._clients.is_configured(spec),
                     status=status,
                     connection_id=conn.id if conn else None,
                     account_label=conn.account_label if conn else None,
                 )
             )
-        allowed = None if limits.connectors < 0 else limits.connectors
-        return AppsView(self._catalog.version, len(live), allowed, apps)
+        allowed = limits.connectors if known and limits.connectors >= 0 else None
+        return AppsView(self._catalog.version, len(live), allowed, known, apps)

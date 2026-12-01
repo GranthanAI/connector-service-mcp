@@ -7,8 +7,26 @@ completion commit together. It raises to ask for a retry (backoff in jobs/runner
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from connector.app.ports import Clock, SecretCipher, UnitOfWork
+from connector.app.ports import (
+    Clock,
+    OAuthClientResolver,
+    OAuthDiscovery,
+    SecretCipher,
+    TokenEndpoint,
+    UnitOfWork,
+)
 from connector.app.records import JobRecord
+from connector.domain.catalog import Catalog
+
+
+@dataclass(frozen=True)
+class JobDeps:
+    """What handlers need beyond the unit of work: the catalogue and the OAuth ports."""
+
+    catalog: Catalog
+    clients: OAuthClientResolver
+    discovery: OAuthDiscovery
+    token_endpoint: TokenEndpoint
 
 
 @dataclass(frozen=True)
@@ -17,6 +35,7 @@ class JobContext:
     uow: UnitOfWork
     clock: Clock
     cipher: SecretCipher
+    deps: JobDeps | None = None
 
 
 Handler = Callable[[JobContext], Awaitable[None]]

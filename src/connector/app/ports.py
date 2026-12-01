@@ -274,6 +274,10 @@ class OAuthDiscovery(Protocol):
 
 
 class OAuthClientResolver(Protocol):
+    def is_configured(self, app: AppSpec) -> bool:
+        """False when no client is available (the app is reported enabled: false)."""
+        ...
+
     async def client_for(self, app: AppSpec) -> OAuthClient:
         """Static from settings, or registered once with dynamic client registration."""
         ...

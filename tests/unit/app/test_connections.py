@@ -7,6 +7,7 @@ import pytest
 
 from connector.adapters.catalog.yaml_loader import load_catalog
 from connector.adapters.ids import SequentialIds
+from connector.adapters.oauth.client_store import StaticClientResolver
 from connector.app.aad import aad_credentials, aad_job_payload
 from connector.app.catalog_service import ListApps
 from connector.app.connections import Disconnect, ListConnections
@@ -25,7 +26,7 @@ from tests.fakes.ports import (
     make_uow_factory,
 )
 from tests.support.clock import FrozenClock
-from tests.support.containers import ROOT
+from tests.support.containers import ROOT, make_settings
 
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
 CATALOG = load_catalog(ROOT / "config" / "catalog.yaml")
@@ -42,7 +43,12 @@ class World:
             self.uow, self.cipher, SequentialIds(1000), self.clock, self.cache
         )  # type: ignore[arg-type]
         self.ent = FakeEntitlements(PlanLimits(2, 0))
-        self.list_apps = ListApps(CATALOG, self.uow, PlanGate(self.ent, FakeLimitsCache()))
+        self.list_apps = ListApps(
+            CATALOG,
+            self.uow,
+            PlanGate(self.ent, FakeLimitsCache()),
+            StaticClientResolver(make_settings()),
+        )
         self.list_connections = ListConnections(CATALOG, self.uow)
 
     def ctx(self, user: UUID) -> RequestContext:

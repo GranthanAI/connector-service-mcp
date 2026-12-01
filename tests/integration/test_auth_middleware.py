@@ -103,15 +103,17 @@ async def test_the_user_id_comes_from_the_header(env) -> None:  # type: ignore[n
 
 
 async def test_the_oauth_callback_path_needs_no_secret(env) -> None:  # type: ignore[no-untyped-def]
-    client, _ = env
-    # The callback route arrives in Phase 4. Without a secret the request must reach routing (404 now), not the
-    # auth layer (401): that is what "public" means. Any other method or path still needs the secret.
-    r = await client.get("/connectors/v1/oauth/callback?code=x&state=y")
-    assert r.status_code == 404
-    r = await client.post("/connectors/v1/oauth/callback")
-    assert r.status_code == 401
-    r = await client.get("/connectors/v1/oauth/callback/extra")
-    assert r.status_code == 401
+    client, state = env
+    before = snapshot(state)
+    # Public: reaches the route without a secret. An unknown state redirects to the frontend with only an error code.
+    r = await client.get("/connectors/v1/oauth/callback?code=abc&state=nope")
+    assert r.status_code == 302
+    assert r.headers["location"].endswith("/settings/connectors?error=OAUTH_STATE_INVALID")
+    assert "abc" not in r.headers["location"] and "nope" not in r.headers["location"]
+    assert state == before
+    # Any other method or path under /connectors/v1 still needs the secret.
+    assert (await client.post("/connectors/v1/oauth/callback")).status_code == 401
+    assert (await client.get("/connectors/v1/oauth/callback/extra")).status_code == 401
 
 
 async def test_health_routes_and_metrics_need_nothing(env) -> None:  # type: ignore[no-untyped-def]

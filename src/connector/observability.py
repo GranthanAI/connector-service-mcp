@@ -50,6 +50,10 @@ def configure_logging() -> None:
         cache_logger_on_first_use=True,
     )
     logging.getLogger("aiokafka").setLevel(logging.WARNING)
+    logging.getLogger("httpx").setLevel(
+        logging.WARNING
+    )  # its INFO lines carry full URLs, including query strings
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 def metrics_payload() -> tuple[bytes, str]:

@@ -2,12 +2,20 @@
 (integration). Never talks to real apps, billing or llm-service."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from connector.adapters.catalog.yaml_loader import load_catalog
+from connector.adapters.http.outbound import OutboundHttp
 from connector.adapters.ids import Uuid7Generator
 from connector.adapters.kafka.producer import KafkaProducer
+from connector.adapters.metrics import PrometheusMetrics
+from connector.adapters.oauth.account_info import GitHubAccountInfo
+from connector.adapters.oauth.client_store import StaticClientResolver
+from connector.adapters.oauth.discovery import CatalogDiscovery
+from connector.adapters.oauth.token_client import StaticTokenClient
 from connector.app.catalog_service import ListApps
+from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect
 from connector.app.connections import Disconnect, ListConnections
 from connector.app.plan_gate import PlanGate
 from connector.app.ports import (
@@ -22,6 +30,8 @@ from connector.app.ports import (
     ToolCache,
     UnitOfWork,
 )
+from connector.domain.catalog import Catalog
+from connector.jobs.handlers import JobDeps
 from connector.settings import Settings
 from connector.wiring import Container
 from tests.fakes.ports import (
@@ -43,6 +53,7 @@ GATEWAY_SECRET = "gw-secret-one"
 GATEWAY_SECRET_NEW = "gw-secret-two"
 LLM_TOKEN = "llm-token-0123456789abcdef0123456789abcdef"
 ADMIN_TOKEN = "admin-token-0123456789abcdef0123456789abcdef"
+CALLBACK_URL = "http://127.0.0.1:8011/connectors/v1/oauth/callback"
 
 
 def make_settings(**over: object) -> Settings:
@@ -51,6 +62,9 @@ def make_settings(**over: object) -> Settings:
         "INTERNAL_SERVICE_TOKENS": f"llm:{LLM_TOKEN},admin:{ADMIN_TOKEN}",
         "CATALOG_PATH": str(ROOT / "config" / "catalog.yaml"),
         "READY_PROBE_TIMEOUT_SECONDS": 0.2,
+        "GITHUB_CLIENT_ID": "test-client-id",
+        "GITHUB_CLIENT_SECRET": "test-client-secret",
+        "OAUTH_CALLBACK_URL": CALLBACK_URL,
     }
     return Settings(_env_file=None, **{**base, **over})  # type: ignore[arg-type]
 
@@ -68,6 +82,7 @@ def make_container(
     rate_limiter: RateLimiter | None = None,
     concurrency: ConcurrencyLimiter | None = None,
     settings: Settings | None = None,
+    oauth_base_url: str | None = None,
 ) -> Container:
     settings = settings or make_settings()
     clock = clock or FrozenClock()
@@ -75,7 +90,30 @@ def make_container(
     tool_cache = tool_cache or FakeToolCache()
     ids = Uuid7Generator()
     catalog = load_catalog(settings.CATALOG_PATH, settings.disabled_apps)
+    if (
+        oauth_base_url is not None
+    ):  # point GitHub at the fake server (http on 127.0.0.1 is allowed in tests only)
+        catalog = point_github_at(catalog, oauth_base_url)
     plan_gate = PlanGate(entitlements or FakeEntitlements(), limits_cache or FakeLimitsCache())
+    state_store = state_store or FakeOAuthStateStore(
+        clock if isinstance(clock, FrozenClock) else FrozenClock()
+    )
+    rate_limiter = rate_limiter or FakeRateLimiter()
+    outbound = OutboundHttp(5.0, allow_loopback_http=True)
+    clients = StaticClientResolver(settings)
+    discovery = CatalogDiscovery(outbound)
+    token_endpoint = StaticTokenClient(outbound, clock, settings.oauth_callback_url)
+    deps = ConnectDeps(
+        catalog,
+        uow_factory,
+        plan_gate,
+        clients,
+        discovery,
+        state_store,
+        clock,
+        ids,
+        PrometheusMetrics(),
+    )
     return Container(
         settings=settings,
         clock=clock,
@@ -83,21 +121,47 @@ def make_container(
         ids=ids,
         cipher=cipher,
         uow_factory=uow_factory,
-        state_store=state_store or FakeOAuthStateStore(FrozenClock()),
+        state_store=state_store,
         tool_cache=tool_cache,
         lock=lock or FakeLock(),
-        rate_limiter=rate_limiter or FakeRateLimiter(),
+        rate_limiter=rate_limiter,
         concurrency=concurrency or FakeConcurrencyLimiter(),
         plan_gate=plan_gate,
         producer=KafkaProducer(
             "127.0.0.1:1"
         ),  # never started: the lazy producer only connects when used
-        list_apps=ListApps(catalog, uow_factory, plan_gate),
+        list_apps=ListApps(catalog, uow_factory, plan_gate, clients),
         list_connections=ListConnections(catalog, uow_factory),
         disconnect=Disconnect(uow_factory, cipher, ids, clock, tool_cache),
+        start_connect=StartConnect(
+            deps, rate_limiter=rate_limiter, callback_url=settings.oauth_callback_url
+        ),
+        complete_connect=CompleteConnect(
+            deps,
+            token_endpoint=token_endpoint,
+            account_info=GitHubAccountInfo(outbound),
+            cipher=cipher,
+            tool_cache=tool_cache,
+        ),
+        job_deps=JobDeps(catalog, clients, discovery, token_endpoint),
+        closers=[outbound.close],
     )
 
 
 def fake_container(state: FakeState | None = None, **kw: object) -> Container:
     """Use cases and middleware over the in-memory fakes."""
     return make_container(uow_factory=make_uow_factory(state or FakeState()), **kw)  # type: ignore[arg-type]
+
+
+def point_github_at(catalog: Catalog, base_url: str) -> Catalog:
+    """A catalogue whose GitHub URLs are the fake server's. Built directly (the loader requires https)."""
+    github = replace(
+        catalog.app("github"),
+        authorize_url=f"{base_url}/login/oauth/authorize",
+        token_url=f"{base_url}/login/oauth/access_token",
+        api_base_url=base_url,
+        allowed_hosts=frozenset({"127.0.0.1"}),
+    )
+    return Catalog.build(
+        catalog.version, [github if a.app_id == "github" else a for a in catalog.apps.values()]
+    )
