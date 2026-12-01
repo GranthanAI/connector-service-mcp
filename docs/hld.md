@@ -311,6 +311,7 @@ Three route groups, with organisation-service's rules: public routes trust `X-Us
 | `OAUTH_DENIED` | 400 (redirect) | User pressed Cancel at the app |
 | `OAUTH_EXCHANGE_FAILED` | 502 (redirect) | The app refused the code |
 | `NOT_CONNECTED` | 404 | Connection missing or revoked |
+| `USER_DELETED` | 403 | The account was deleted (an access token issued before may still be valid) |
 | `NEEDS_REAUTH` | 409 | Refresh failed |
 | `TOOL_NOT_ALLOWED` | 403 | Tool not in the catalogue or not this user's |
 | `INVALID_ARGS` | 422 | Arguments fail the schema |

@@ -516,6 +516,11 @@ class NotConnected(ConnectorError):
     http_status = 404
 
 
+class AccountDeleted(ConnectorError):
+    code = "USER_DELETED"  # the account was deleted; an old access token may still be valid at auth-service
+    http_status = 403
+
+
 class NeedsReauth(ConnectorError):
     code = "NEEDS_REAUTH"
     http_status = 409
@@ -815,7 +820,8 @@ The total time budget is 12 s (section 12).
 
 - `Disconnect(ctx, conn_id)`: UoW `get(for_update)` → must belong to the user, else `NotConnected`. Then transition `DISCONNECT`, move the sealed credentials into a `revoke` job payload (still encrypted), `credentials.delete`, `conn_events("revoked")`, outbox `connector.disconnected`, commit. Finally `bump_user_generation`.
 - `RevokeAtApp(job)`: decrypt, call `token_endpoint.revoke` (GitHub grant API, or RFC 7009). It retries with backoff up to 6 times over 24 h, then gives up and logs. The job payload is deleted when the job finishes either way.
-- `PurgeUser(user_id, event_id)`: inbox check on `event_id`. Then `Disconnect` logic for every live connection (actor `system`), delete `pending_actions`, set `tool_calls.user_id = NULL` in the open partitions in batches of 1,000 rows, strip `account_label` from `connection_events`, commit, `bump_user_generation`.
+- `PurgeUser(user_id, event_id)`: look at `processed_events` for `event_id` (read only). Write the `deleted_users` tombstone first and refresh its cache. Then, one unit of work per connection, `Disconnect` logic for every live connection (actor `system`, reason `purge`, event kind `purged`, account label, reference and scopes stripped), then strip labels from the user's other connections and `connection_events`, delete their `idempotency_keys`, set `tool_calls.user_id = NULL` in batches of 1,000 rows (`connector_null_tool_call_user`), delete `pending_actions` (Phase 9), and in the last unit of work set `purged_at` and write `processed_events`, so a redelivery after a crash repeats only what is left. Then `bump_user_generation`. `purge_sweep` runs it again with the event id `sweep:<date>:<user_id>` for any tombstoned user that still has a live connection, credentials, audit rows with their id, or no `purged_at`.
+- **Tombstones** (`deleted_users`, never deleted): connect start, reconnect, the OAuth callback, `tools/list` (returns `[]`) and `tools/call` refuse a tombstoned user with `USER_DELETED` (403); `GET /apps` and `GET /connections` show nothing connected. The answer is cached in Valkey (`conn:deleted:{user_id}`, 1 h for deleted, 60 s for not deleted); with Valkey down the table is read.
 
 #### `PlanGate` (`app/plan_gate.py`)
 
