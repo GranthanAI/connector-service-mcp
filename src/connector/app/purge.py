@@ -127,6 +127,6 @@ class PurgeUser:
             connections=disconnected,
             idempotency_keys=keys,
             audit_rows=audit_rows,
-            event=event_id,
+            event_id=event_id,
         )
         return PurgeResult(False, disconnected, keys, audit_rows)
