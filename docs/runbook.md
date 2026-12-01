@@ -37,7 +37,7 @@ A key that was lost before step 3 finished means the rows sealed with it cannot 
 
 A consumed message that fails 5 times (backoff 1, 5, 30, 120, 600 s) or cannot be decoded goes to the topic
 `connector.dlq` as JSON: original topic, partition, offset, key, `payload_b64`, error type, a short error text,
-attempts. Alert on `connector_dlq_messages_total` going up, and on `/readyz` of the worker failing.
+attempts. Alert on `connector_dlq_messages_total` going up and on `connector_consumer_errors_total` (the consumer loop is failing; it keeps retrying by itself). The worker has no HTTP port yet, so there is no worker `/readyz`.
 
 ```
 uv run python -m scripts.dlq list            # what is waiting (after the tool's own place in the topic)
@@ -89,8 +89,8 @@ with its `Retry-After`. Do not restart anything for an outage.
 ## "I deleted my account but my Notion is still connected"
 
 1. Find the user id (from auth-service). Check the tombstone: `SELECT * FROM deleted_users WHERE user_id = '<id>'`.
-   - **No row**: the `user.deleted` event never reached us. Check the consumer lag (`consumer_lag`, group
-     `connector-user`), the worker's logs for `consumer_loop_error`, and the DLQ (`scripts.dlq list`). If auth-service
+   - **No row**: the `user.deleted` event never reached us. Check the consumer group lag (`connector-user`, with Kafka's own tools; the `consumer_lag` gauge is declared but not
+     filled in yet), the worker's logs for `consumer_loop_error`, and the DLQ (`scripts.dlq list`). If auth-service
      never published it, that is auth-service's outbox.
    - **A row with `purged_at` NULL**: the purge started and did not finish. The nightly `purge_sweep` (02:30 IST)
      finishes it; to do it now, enqueue a `purge_sweep` job or restart the worker and let the message be redelivered.
