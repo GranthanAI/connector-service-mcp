@@ -2,7 +2,7 @@
 served by uvicorn on 127.0.0.1:<random port> inside the test. Never talks to Notion or GitHub.
 
 Tools: search(query), fetch(id), create_page(title) (a write tool; our policy hides it), explode() (isError), slow(seconds),
-big(chars), rpc_error() (a JSON-RPC error), plus `extra_tool`, which no catalogue lists.
+big(chars), plus `extra_tool`, which no catalogue lists.
 
 It checks the bearer token (`tokens` is a set the test fills), records the headers of every request it saw, counts
 requests and tool calls, and has switches: `fail_next` (a queue of HTTP answers for the next requests: 401 once, 403,

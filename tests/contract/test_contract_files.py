@@ -26,7 +26,10 @@ def test_the_internal_contract_lists_only_internal_routes() -> None:
     spec = json.loads(
         (ROOT / "contracts" / "internal-api.openapi.json").read_text(encoding="utf-8")
     )
-    assert set(spec["paths"]) == {"/internal/ping"}
+    assert set(spec["paths"]) == {
+        "/internal/ping", "/internal/v1/tools/list", "/internal/v1/tools/call",
+        "/internal/v1/users/{user_id}/summary",
+    }  # fmt: skip
     assert "PingOut" in spec["components"]["schemas"]
 
 

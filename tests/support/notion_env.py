@@ -153,6 +153,7 @@ async def notion_env(
     e.entitlements = FakeEntitlements(PlanLimits(5, 0))
     e.cache = ValkeyToolCache(valkey, keys)
     e.container = make_container(
+        warm_up=False,  # these tests are about OAuth, not tools: no background list after connect
         uow_factory=lambda: SqlUnitOfWork(app_engine),
         clock=e.clock,
         cipher=CIPHER,

@@ -12,6 +12,8 @@ from typing import Any
 
 from connector.adapters.kafka.schemas import event_json_schemas
 from connector.api.internal.ping import router as ping_router
+from connector.api.internal.tools import router as tools_router
+from connector.api.internal.users import router as users_router
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACTS = ROOT / "contracts"
@@ -22,6 +24,8 @@ def internal_openapi() -> dict[str, Any]:
 
     app = FastAPI(title="connector-service internal API", version="1")
     app.include_router(ping_router, prefix="/internal")
+    app.include_router(tools_router, prefix="/internal/v1")
+    app.include_router(users_router, prefix="/internal/v1")
     spec: dict[str, Any] = app.openapi()
     spec["paths"] = {p: v for p, v in spec["paths"].items() if p.startswith("/internal/")}
     return spec
