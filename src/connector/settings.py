@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     VALKEY_URL: str = "redis://127.0.0.1:6379/3"
     KAFKA_BOOTSTRAP_SERVERS: str = "127.0.0.1:9092"
     KAFKA_CONSUMER_GROUP: str = "connector-service"
+    KAFKA_USER_CONSUMER_GROUP: str = "connector-user"
 
     # --- Catalogue ---
     CATALOG_PATH: str = "config/catalog.yaml"

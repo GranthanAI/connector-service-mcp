@@ -115,6 +115,13 @@ CONSUMER_LAG = Gauge(
     "consumer_lag", "Messages behind on a consumed topic", ["topic"], multiprocess_mode="livemax"
 )
 
+DLQ_MESSAGES = Counter(
+    "connector_dlq_messages_total", "Consumed messages parked in connector.dlq", ["topic"]
+)
+CONSUMER_ERRORS = Counter(
+    "connector_consumer_errors_total", "Errors in a Kafka consumer loop", ["topic", "error"]
+)
+
 VALKEY_ERRORS = Counter(
     "connector_valkey_errors_total",
     "Valkey calls that failed; limits fail open and caches are skipped (alert on a sustained rate)",

@@ -87,8 +87,12 @@ class UserDeleted(BaseModel):
     event_type: Literal["user.deleted"] = "user.deleted"
     schema_version: str
     event_id: str
-    occurred_at: datetime | str | None = None
+    occurred_at: datetime | str | None = (
+        None  # auth-service sends "YYYY-MM-DDTHH:MM:SSZ"; pydantic reads the "Z"
+    )
     user_id: UUID
+    correlation_id: str | None = None
+    producer: str | None = None
 
 
 def event_json_schemas() -> dict[str, Any]:
@@ -97,4 +101,22 @@ def event_json_schemas() -> dict[str, Any]:
         name: model.model_json_schema() for name, model in sorted(EVENT_MODELS.items())
     }
     out["user.deleted"] = UserDeleted.model_json_schema()
+    out["connector.dlq"] = DlqMessage.model_json_schema()
     return out
+
+
+class DlqMessage(BaseModel):
+    """What goes to connector.dlq when a consumed message cannot be processed. The payload is kept (base64) so it
+    can be replayed; the error text is short and never contains payload values."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    original_topic: str
+    partition: int
+    offset: int
+    key: str | None
+    payload_b64: str
+    error_type: str
+    error_message: str
+    failed_at: datetime
+    attempts: int
