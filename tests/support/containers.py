@@ -133,7 +133,7 @@ def make_container(
         ),  # never started: the lazy producer only connects when used
         list_apps=ListApps(catalog, uow_factory, plan_gate, clients),
         list_connections=ListConnections(catalog, uow_factory),
-        disconnect=Disconnect(uow_factory, cipher, ids, clock, tool_cache),
+        disconnect=Disconnect(uow_factory, cipher, ids, clock, tool_cache, catalog),
         start_connect=StartConnect(
             deps, rate_limiter=rate_limiter, callback_url=settings.oauth_callback_url
         ),

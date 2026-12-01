@@ -131,12 +131,24 @@ class InboxRepo(Protocol):
 
 class IdempotencyRepo(Protocol):
     async def begin(
-        self, scope: str, key: str, request_hash: str, now: datetime, lock_seconds: int
-    ) -> IdemBegin: ...
+        self,
+        scope: str,
+        key: str,
+        request_hash: str,
+        now: datetime,
+        lock_seconds: int,
+        ttl_seconds: int = 86400,
+    ) -> IdemBegin:
+        """A stored row older than `ttl_seconds` counts as a new request."""
+        ...
+
     async def complete(
         self, scope: str, key: str, status_code: int, response: Mapping[str, Any]
     ) -> None: ...
-    async def release(self, scope: str, key: str) -> None: ...
+    async def release(self, scope: str, key: str, *, force: bool = False) -> None:
+        """Forget an attempt. Without `force` only an unfinished one (no stored response) is removed."""
+        ...
+
     async def delete_older_than(self, cutoff: datetime) -> int: ...
 
 

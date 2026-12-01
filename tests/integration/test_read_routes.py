@@ -123,13 +123,14 @@ async def test_apps_with_statuses_and_counts(env: Env) -> None:
     notion = await env.connect(user, "notion", ConnStatus.NEEDS_REAUTH, label="Acme workspace")
     body = (await env.client.get("/connectors/v1/apps", headers=env.headers(user))).json()
     assert (
-        body["catalog_version"] == "2026-11-30-v1"
+        body["catalog_version"] == "2026-12-01-v2"
         and body["connections_used"] == 2
         and body["connections_allowed"] == 5
     )
     apps = {a["app_id"]: a for a in body["apps"]}
     assert apps["github"] == {"app_id": "github", "name": "GitHub", "enabled": True, "status": "active",
-                              "connection_id": str(github), "account_label": "octocat"}  # fmt: skip
+                              "connection_id": str(github), "account_label": "octocat", "revoke_at_app": True}  # fmt: skip
+    assert apps["notion"]["revoke_at_app"] is False  # Notion has no revocation endpoint
     assert apps["notion"]["status"] == "needs_reauth" and apps["notion"]["connection_id"] == str(
         notion
     )
@@ -379,3 +380,32 @@ async def test_responses_never_contain_tokens_even_in_errors(env: Env) -> None:
     await env.connect(user, "github")
     for path in ("/connectors/v1/apps", "/connectors/v1/connections"):
         assert ACCESS not in (await env.client.get(path, headers=env.headers(user))).text
+
+
+async def test_disconnecting_an_app_without_a_revocation_endpoint_queues_no_job(env: Env) -> None:
+    user = uuid4()
+    conn = await env.connect(user, "notion")
+    listed = (await env.client.get("/connectors/v1/connections", headers=env.headers(user))).json()[
+        "connections"
+    ]
+    assert listed[0]["revoke_at_app"] is False
+    assert (
+        await env.client.delete(f"/connectors/v1/connections/{conn}", headers=env.headers(user))
+    ).status_code == 204
+    async with env.engine.connect() as c:
+        assert (
+            await c.execute(
+                sa.select(tables.jobs).where(tables.jobs.c.dedupe_key == f"revoke:{conn}")
+            )
+        ).first() is None
+        assert (
+            await c.execute(
+                sa.select(tables.credentials).where(tables.credentials.c.connection_id == conn)
+            )
+        ).first() is None
+        row = (
+            await c.execute(sa.select(tables.connections).where(tables.connections.c.id == conn))
+        ).one()
+    assert (
+        row.status == "revoked"
+    )  # the tokens are gone; the user is told to remove GranthanAI in Notion

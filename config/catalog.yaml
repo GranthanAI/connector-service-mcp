@@ -2,7 +2,7 @@
 # Validated against config/catalog.schema.json at start; a bad catalogue stops the service.
 # A tool the server offers that is not listed here is never shown or called.
 # Tool names are PLACEHOLDERS until Phase 6 runs tools/list against the live servers and fixes them.
-catalog_version: "2026-11-30-v1"
+catalog_version: "2026-12-01-v2"
 apps:
   notion:
     name: Notion
@@ -11,7 +11,9 @@ apps:
     mcp_url: https://mcp.notion.com/mcp
     auth: oauth_discovery # protected-resource metadata -> auth server metadata -> dynamic client registration
     allowed_hosts: [notion.com, mcp.notion.com, api.notion.com]
-    revoke_kind: rfc7009
+    revoke_kind: none # Notion documents no revocation endpoint: the user removes GranthanAI in Notion's own settings
+    send_resource: true
+    authorize_extra_params: { prompt: consent }
     account_label_from: workspace_name
     tools:
       notion-search:

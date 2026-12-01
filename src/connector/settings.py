@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = DEV_FRONTEND_URL
 
     # --- OAuth ---
-    # The redirect_uri sent to every app. Empty means {PUBLIC_BASE_URL}/connectors/oauth/callback (through the gateway).
+    # The redirect_uri sent to every app. Empty means {PUBLIC_BASE_URL}/api/v1/connectors/oauth/callback (the gateway).
     # In dev, until the gateway route exists: http://127.0.0.1:8011/connectors/v1/oauth/callback
     OAUTH_CALLBACK_URL: str = ""
     OUTBOUND_TIMEOUT_S: float = 10.0
@@ -102,7 +102,7 @@ class Settings(BaseSettings):
     def oauth_callback_url(self) -> str:
         return (
             self.OAUTH_CALLBACK_URL.strip()
-            or f"{self.PUBLIC_BASE_URL.rstrip('/')}/connectors/oauth/callback"
+            or f"{self.PUBLIC_BASE_URL.rstrip('/')}/api/v1/connectors/oauth/callback"
         )
 
     @property

@@ -14,7 +14,7 @@ from connector.app.events import DisconnectReason
 from connector.app.ports import Clock, IdGenerator, SecretCipher, ToolCache, UnitOfWork
 from connector.app.records import ConnectionEventRecord, ConnectionRecord, CredentialRecord
 from connector.app.revoke_queue import queue_revoke
-from connector.domain.catalog import Catalog
+from connector.domain.catalog import Catalog, revokes_at_app
 from connector.domain.connection import Connection, ConnEvent, ConnStatus
 from connector.domain.errors import DecryptError, NotConnected
 from connector.domain.ids import ConnectionId, UserId
@@ -33,6 +33,7 @@ class ConnectionView:
     created_at: datetime
     last_used_at: datetime | None
     needs_reauth_since: datetime | None
+    revoke_at_app: bool = True
 
 
 class ListConnections:
@@ -57,6 +58,11 @@ class ListConnections:
                 created_at=c.created_at,
                 last_used_at=c.last_used_at,
                 needs_reauth_since=c.needs_reauth_since,
+                revoke_at_app=(
+                    revokes_at_app(self._catalog.apps[c.app_id])
+                    if c.app_id in self._catalog.apps
+                    else True
+                ),
             )
             for c in rows
         ]
@@ -86,7 +92,9 @@ class Disconnect:
         ids: IdGenerator,
         clock: Clock,
         tool_cache: ToolCache,
+        catalog: Catalog,
     ) -> None:
+        self._catalog = catalog
         self._uow_factory = uow_factory
         self._cipher = cipher
         self._ids = ids
@@ -119,8 +127,11 @@ class Disconnect:
                 ConnEvent.DISCONNECT, now
             )  # raises InvalidTransition if not allowed
             creds = await uow.credentials.get(conn_id, for_update=True)
+            app = self._catalog.apps.get(rec.app_id)
             if creds is not None:
-                await self._queue_revoke(uow, rec, creds, now)
+                if app is None or revokes_at_app(app):
+                    await self._queue_revoke(uow, rec, creds, now)
+                # else: no revoke job for an app with no revocation endpoint (revoke_kind: none)
                 await uow.credentials.delete(conn_id)
             await uow.connections.update_status(conn_id, ConnStatus.REVOKED, now)
             await uow.conn_events.insert(

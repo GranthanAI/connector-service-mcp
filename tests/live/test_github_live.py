@@ -27,14 +27,25 @@ def test_connect_github_then_disconnect() -> None:
     user = uuid.uuid4()
     headers = {"X-Gateway-Secret": secret, "X-User-Id": str(user)}
     with httpx.Client(timeout=20) as client:
-        r = client.post(f"{BASE}/apps/github/connect", headers={**headers, "Idempotency-Key": uuid.uuid4().hex}, json={})
+        r = client.post(
+            f"{BASE}/apps/github/connect",
+            headers={**headers, "Idempotency-Key": uuid.uuid4().hex},
+            json={},
+        )
         assert r.status_code == 200, r.text
-        print(f"\nOpen this URL, approve on GitHub, then press Enter here:\n{r.json()['authorize_url']}\n(user id {user})")
+        print(
+            f"\nOpen this URL, approve on GitHub, then press Enter here:\n{r.json()['authorize_url']}\n(user id {user})"
+        )
         input()
         listed = client.get(f"{BASE}/connections", headers=headers).json()["connections"]
-        assert len(listed) == 1 and listed[0]["app_id"] == "github" and listed[0]["status"] == "active"
+        assert (
+            len(listed) == 1 and listed[0]["app_id"] == "github" and listed[0]["status"] == "active"
+        )
         print(f"connected as GitHub user: {listed[0]['account_label']}")
-        assert client.delete(f"{BASE}/connections/{listed[0]['id']}", headers=headers).status_code == 204
+        assert (
+            client.delete(f"{BASE}/connections/{listed[0]['id']}", headers=headers).status_code
+            == 204
+        )
         time.sleep(5)  # the worker revokes at GitHub within a few seconds
         assert client.get(f"{BASE}/connections", headers=headers).json()["connections"] == []
         print("disconnected; check GitHub -> Settings -> Applications: the grant should be gone")

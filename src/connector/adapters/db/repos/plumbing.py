@@ -129,15 +129,18 @@ class SqlInbox:
         return (await self._c.execute(stmt)).rowcount == 1
 
 
-IDEMPOTENCY_TTL = timedelta(hours=24)
-
-
 class SqlIdempotency:
     def __init__(self, conn: AsyncConnection) -> None:
         self._c = conn
 
     async def begin(
-        self, scope: str, key: str, request_hash: str, now: datetime, lock_seconds: int
+        self,
+        scope: str,
+        key: str,
+        request_hash: str,
+        now: datetime,
+        lock_seconds: int,
+        ttl_seconds: int = 86400,
     ) -> IdemBegin:
         locked_until = now + timedelta(seconds=lock_seconds)
         stmt = (
@@ -160,7 +163,9 @@ class SqlIdempotency:
                 .with_for_update()
             )
         ).one()
-        if row.created_at <= now - IDEMPOTENCY_TTL:  # older than 24 h: a new request, not a replay
+        if row.created_at <= now - timedelta(
+            seconds=ttl_seconds
+        ):  # older than 24 h: a new request, not a replay
             await self._c.execute(
                 sa.update(idempotency_keys)
                 .where(idempotency_keys.c.scope == scope, idempotency_keys.c.key == key)
@@ -195,13 +200,13 @@ class SqlIdempotency:
             .values(status_code=status_code, response=dict(response), locked_until=None)
         )
 
-    async def release(self, scope: str, key: str) -> None:
+    async def release(self, scope: str, key: str, *, force: bool = False) -> None:
         """Forget an attempt that failed with a server error, so the client can retry with the same key."""
         await self._c.execute(
             sa.delete(idempotency_keys).where(
                 idempotency_keys.c.scope == scope,
                 idempotency_keys.c.key == key,
-                idempotency_keys.c.status_code.is_(None),
+                sa.true() if force else idempotency_keys.c.status_code.is_(None),
             )
         )
 

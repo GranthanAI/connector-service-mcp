@@ -14,6 +14,9 @@ class AppOut(BaseModel):
     status: Literal["not_connected", "active", "needs_reauth"]
     connection_id: UUID | None = None
     account_label: str | None = None
+    revoke_at_app: bool = (
+        True  # false: also remove GranthanAI in the app's own settings after disconnecting
+    )
 
 
 class AppsOut(BaseModel):
@@ -37,6 +40,7 @@ class ConnectionOut(BaseModel):
     created_at: datetime
     last_used_at: datetime | None = None
     needs_reauth_since: datetime | None = None
+    revoke_at_app: bool = True
 
 
 class ConnectionsOut(BaseModel):

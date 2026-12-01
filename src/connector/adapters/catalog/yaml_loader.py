@@ -103,6 +103,8 @@ def _build_app(app_id: str, body: dict[str, Any]) -> AppSpec:
         tools=tools,
         account_label_from=body.get("account_label_from"),
         api_base_url=body.get("api_base_url"),
+        send_resource=bool(body.get("send_resource", True)),
+        authorize_extra_params=body.get("authorize_extra_params", {}),
     )
 
 

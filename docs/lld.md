@@ -152,7 +152,8 @@ connector-service/
 │       ├── 0001_core.py
 │       ├── 0002_plumbing.py
 │       ├── 0003_tool_calls_partitioned.py
-│       └── 0004_pending_actions.py          # phase 9
+│       ├── 0004_oauth_client_grants.py
+│       └── 0005_pending_actions.py          # phase 9
 ├── proto/granthan/billing/v1/billing.proto  # copied from billing-service; `make proto-check` diffs it
 ├── scripts/
 │   ├── topics.txt                 # every topic produced or consumed
@@ -773,9 +774,11 @@ Lifespan: start the audit writer and warm the catalogue on start; drain HTTP, fl
 
 ### 7.2 Public routes (`api/public/*`)
 
+The gateway serves everything under `/api/v1`, so a browser or the frontend sees these as `/api/v1/connectors/<rest>`; connector-service itself serves `/connectors/v1/<rest>`. The public OAuth callback is `GET /api/v1/connectors/oauth/callback`.
+
 | Method and path | Handler | Request | Response |
 | --- | --- | --- | --- |
-| `GET /connectors/v1/apps` | `ListApps` | — | `{catalog_version, connections_used, connections_allowed, apps: [{app_id, name, enabled, status: not_connected\|active\|needs_reauth, connection_id?, account_label?}]}` |
+| `GET /connectors/v1/apps` | `ListApps` | — | `{catalog_version, connections_used, connections_allowed, limits_known, apps: [{app_id, name, enabled, status: not_connected\|active\|needs_reauth, connection_id?, account_label?, revoke_at_app}]}` |
 | `POST /connectors/v1/apps/{app_id}/connect` | `StartConnect` (idempotent) | `{return_to?}` | `{authorize_url}` |
 | `GET /connectors/v1/oauth/callback` | `CompleteConnect` | `code`, `state`, `error?` query | `302` to the frontend; `Cache-Control: no-store`; `Referrer-Policy: no-referrer` |
 | `GET /connectors/v1/connections` | `ListConnections` | — | `{connections: [{id, app_id, status, account_label, created_at, last_used_at}]}` |
@@ -925,7 +928,9 @@ CREATE INDEX tool_calls_app_status_at ON tool_calls (app_id, status, at DESC);
 
 Partitions are created three months ahead by the `partitions` job, and partitions older than 3 months are dropped.
 
-**`0004_pending_actions`** (phase 9)
+**`0004_oauth_client_grants`** (phase 5): `oauth_clients` primary key becomes `(app_id, client_id)` and gains `redirect_uris`, `issuer`, `is_current` (one per app) and `broken_at`; `connections` gains `oauth_client_id` and `first_authorized_at`. A grant is refreshed with the client it was issued to; a changed redirect URI never triggers a silent re-registration.
+
+**`0005_pending_actions`** (phase 9)
 
 ```sql
 CREATE TYPE action_status AS ENUM ('pending','approved','denied','expired','done','failed');
@@ -1162,7 +1167,9 @@ Liveness `/healthz`, readiness `/readyz` (Postgres, Valkey; Kafka only for the w
 | `CONNECTOR_ENCRYPTION_KEYS` | dev key | Required, not the dev key, 32-byte keys |
 | `GATEWAY_SHARED_SECRET` | dev value | Required, not dev |
 | `INTERNAL_SERVICE_TOKENS` | `llm:dev-llm-connector-token,admin:dev-admin-token` | Required, not dev, ≥ 32 characters each |
-| `PUBLIC_BASE_URL` | `http://localhost:8000` | https, not localhost |
+| `PUBLIC_BASE_URL` | `http://127.0.0.1:8080` | https, not localhost |
+| `OAUTH_CALLBACK_URL` | empty = `{PUBLIC_BASE_URL}/api/v1/connectors/oauth/callback` | https, not localhost |
+| `OAUTH_EXTRA_REDIRECT_URIS` | empty | — (extra redirect URIs registered with a dynamically registered client) |
 | `FRONTEND_URL` | `http://localhost:5173` | https |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | empty (GitHub disabled when empty) | Required if GitHub is enabled |
 | `NOTION_CLIENT_ID` / `NOTION_CLIENT_SECRET` | empty (DCR used) | Only if the DCR fallback is chosen |

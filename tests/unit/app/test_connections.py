@@ -40,7 +40,7 @@ class World:
         self.cache = FakeToolCache()
         self.clock = FrozenClock(NOW)
         self.disconnect = Disconnect(
-            self.uow, self.cipher, SequentialIds(1000), self.clock, self.cache
+            self.uow, self.cipher, SequentialIds(1000), self.clock, self.cache, CATALOG
         )  # type: ignore[arg-type]
         self.ent = FakeEntitlements(PlanLimits(2, 0))
         self.list_apps = ListApps(

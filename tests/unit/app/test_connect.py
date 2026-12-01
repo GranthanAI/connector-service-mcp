@@ -224,7 +224,7 @@ async def test_complete_stores_everything_in_one_go() -> None:
     assert (
         conn.account_ref == "583231"
         and conn.scopes == "read:user,repo"
-        and conn.catalog_version == "2026-11-30-v1"
+        and conn.catalog_version == "2026-12-01-v2"
     )
     cred = s.credentials[conn.id]
     assert (

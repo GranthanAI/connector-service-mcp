@@ -103,7 +103,7 @@ connector-service/
 ├── contracts/internal-api.openapi.json  contracts/events.schema.json
 ├── deploy/sql/roles.sql  deploy/compose.snippet.yml
 ├── docs/hld.md  docs/lld.md  docs/runbook.md  docs/alerts.md
-├── migrations/versions/0001_core.py 0002_plumbing.py 0003_tool_calls_partitioned.py 0004_pending_actions.py
+├── migrations/versions/0001_core.py 0002_plumbing.py 0003_tool_calls_partitioned.py 0004_oauth_client_grants.py 0005_pending_actions.py
 ├── proto/granthan/billing/v1/billing.proto
 ├── reports/
 ├── scripts/gen_proto.py  gen_contracts.py  create_db.py  dev_connect.py  topics.txt
@@ -135,8 +135,8 @@ connector-service/
 
 ### 2. api-gateway calls connector-service (public)
 
-- `/connectors/<rest>` → `/connectors/v1/<rest>`, with `X-Gateway-Secret` and `X-User-Id` (from the JWT `sub`), the same as billing's public routes. The gateway strips any client-sent `X-User-Id` and `X-Gateway-Secret`.
-- Exactly `GET /connectors/oauth/callback` is public (no JWT, no `X-User-Id`).
+- Public paths are `/api/v1/connectors/<rest>` (the gateway serves everything under `/api/v1`) → `/connectors/v1/<rest>`, with `X-Gateway-Secret` and `X-User-Id` (from the JWT `sub`), the same as billing's public routes. The gateway strips any client-sent `X-User-Id` and `X-Gateway-Secret`.
+- Exactly `GET /api/v1/connectors/oauth/callback` is public (no JWT, no `X-User-Id`).
 - `/internal/*` is never routed.
 
 ### 3. connector-service calls billing-service (gRPC)
@@ -167,7 +167,7 @@ Envelope: `event_type`, `schema_version: "1.0"`, `event_id` (UUIDv7), `occurred_
 
 | App | Server | Sign-in |
 | --- | --- | --- |
-| GitHub | `https://api.githubcopilot.com/mcp/` | `oauth_static`: GitHub OAuth app, scopes `read:user repo`, callback `{PUBLIC_BASE_URL}/connectors/oauth/callback` |
+| GitHub | `https://api.githubcopilot.com/mcp/` | `oauth_static`: GitHub OAuth app, scopes `read:user repo`, callback `{PUBLIC_BASE_URL}/api/v1/connectors/oauth/callback` |
 | Notion | `https://mcp.notion.com/mcp` | `oauth_discovery`: protected-resource metadata → auth-server metadata → dynamic client registration; `resource` parameter |
 
 ### Defaults this file assumes (owner can change before Phase 1)
@@ -408,7 +408,7 @@ Envelope: `event_type`, `schema_version: "1.0"`, `event_id` (UUIDv7), `occurred_
 
 **Exit check:**
 - all P4 test files pass;
-- **owner live check:** with a real GitHub OAuth app whose callback is `http://127.0.0.1:8080/connectors/oauth/callback` (needs the gateway change, other-repos #2). If that isn't done yet, register the callback as `http://127.0.0.1:8011/connectors/v1/oauth/callback` for this check only. Connect a real account, see it in `GET /connections`, disconnect, and confirm the grant is gone under GitHub → Settings → Applications.
+- **owner live check:** with a real GitHub OAuth app whose callback is `http://127.0.0.1:8080/api/v1/connectors/oauth/callback` (needs the gateway change, other-repos #2). If that isn't done yet, register the callback as `http://127.0.0.1:8011/connectors/v1/oauth/callback` for this check only. Connect a real account, see it in `GET /connections`, disconnect, and confirm the grant is gone under GitHub → Settings → Applications.
 
 ---
 
@@ -554,7 +554,7 @@ Envelope: `event_type`, `schema_version: "1.0"`, `event_id` (UUIDv7), `occurred_
 
 **Goal:** paid users can let the assistant change things in their apps, but only after pressing **Allow** on a card showing the exact action.
 
-- **P9a: Migration.** `0004_pending_actions` exactly as LLD 8.1.
+- **P9a: Migration.** `0005_pending_actions` exactly as LLD 8.1.
 - **P9b: Repository and use cases.**
   - `adapters/db/repos/actions.py`.
   - `app/actions.py`: `CreatePendingAction` (called from `CallTool` when `decide_call` returns `CONFIRM`; args sealed, summary from `render_summary`, 10-minute expiry), `ApproveAction` (owner check, `FOR UPDATE`, `pending` and not expired, writes-today check against `conn:writes:{user}:{date}`, runs the **stored** args through the same call path as `CallTool` steps 4–9, seals the result, `done` or `failed`, outbox `connector.action.decided`), `DenyAction`, `GetAction` and `ExpireActions`.
@@ -630,12 +630,12 @@ Each row is a separate prompt for that repo's agent. The status is updated in ev
 | # | Repo | Change | Needed by phase | Status |
 | --- | --- | --- | --- | --- |
 | 1 | billing-service | Add `connectors` and `connector_writes_per_day` to `base_limits` and every plan in `config/plans.yaml` (Free 1/0, Pro 5/20, Max 10/100, org plans as their individual equivalents); bump `catalog_version`; add `CONN_BILLING_TOKEN` to `SERVICE_TOKEN_KEYS` and `.env.example` | 3 (fallback works without it), 8 | not done |
-| 2 | api-gateway | `CONNECTOR_SERVICE_URL=http://127.0.0.1:8011`, registry name `connector`; route `/connectors/<rest>` → `/connectors/v1/<rest>` with `X-Gateway-Secret` and `X-User-Id`; exactly `GET /connectors/oauth/callback` public with a method check (forward the query string unchanged, no `X-User-Id`); `/internal` stays blocked; rate-limit rule `connector_connect` 10 per hour per user; production guard | 4 (live check), 8 | not done |
+| 2 | api-gateway | `CONNECTOR_SERVICE_URL=http://127.0.0.1:8011`, registry name `connector`; route `/api/v1/connectors/<rest>` → `/connectors/v1/<rest>` with `X-Gateway-Secret` and `X-User-Id`; exactly `GET /api/v1/connectors/oauth/callback` public with a method check (forward the query string unchanged, no `X-User-Id`); `/internal` stays blocked; rate-limit rule `connector_connect` 10 per hour per user; production guard | 4 (live check), 8 | not done |
 | 3 | llm-service | `ConnectorTool(BaseTool)` and `connector_client.py`; `ToolRegistry.overlay()`; per-request registry in `request_pipeline.py` for selection, analyzer schemas and dispatch; pass `user_id`, `conversation_id` and `trace_id` to every `ToolDispatcher.dispatch` call (`mode_handlers/*`, `smart/nodes.py`, `deep_research/nodes.py`); untrusted `<connector_result>` wrapping and the system rule in `prompts/builder.py`; sources with `app_id`; settings `ENABLE_CONNECTORS`, `CONNECTOR_SERVICE_URL`, `CONNECTOR_SERVICE_TOKEN`; contract test against `contracts/internal-api.openapi.json` (HLD "llm-service in detail") | 8 | not done |
 | 4 | granthan-frontend | Settings → Connectors (cards, connect, disconnect, reconnect, plan-limit message); landing on `?connected=` / `?error=`; a "Used Notion" chip on answers with connector sources | 8 | not done |
 | 5 | granthan-platform | Compose services from `deploy/compose.snippet.yml`; `connector_db` and roles; secrets `CONNECTOR_ENCRYPTION_KEYS`, `GITHUB_CLIENT_SECRET`, `GATEWAY_SHARED_SECRET`, service tokens; backups include the encryption keys | 8, 10 | not done |
 | 6 | llm-service | Phase 9: on `confirmation_required`, end the answer with a `connector_action` block (`action_id`, `summary`, `app_id`) in the response event | 9 | not done |
-| 7 | conversation-service + granthan-frontend | Phase 9: store and return the `connector_action` block; the Allow / Deny card that calls `/connectors/actions/{id}/approve` or `/deny` and polls `GET /connectors/actions/{id}` | 9 | not done |
+| 7 | conversation-service + granthan-frontend | Phase 9: store and return the `connector_action` block; the Allow / Deny card that calls `/api/v1/connectors/actions/{id}/approve` or `/deny` and polls `GET /api/v1/connectors/actions/{id}` | 9 | not done |
 | 8 | auth-service | Keep the `user.deleted` shape stable (schema 1.0) | 7 | done (exists) |
 | 9 | notification-service (later) | Template for `connector.needs_reauth` ("Reconnect Notion") | After launch | not built |
 | 10 | billing-service | List `connector.*` topics in `scripts/topics.txt` if billing's script creates every platform topic | 3 | not done |

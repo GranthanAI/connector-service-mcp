@@ -232,7 +232,13 @@ class FakeIdempotency:
         self._s = s
 
     async def begin(
-        self, scope: str, key: str, request_hash: str, now: datetime, lock_seconds: int
+        self,
+        scope: str,
+        key: str,
+        request_hash: str,
+        now: datetime,
+        lock_seconds: int,
+        ttl_seconds: int = 86400,
     ) -> IdemBegin:
         row = self._s.idempotency.get((scope, key))
         locked_until = now + timedelta(seconds=lock_seconds)
@@ -241,7 +247,7 @@ class FakeIdempotency:
                 "hash": request_hash, "status": None, "response": None, "locked_until": locked_until, "created_at": now,
             }  # fmt: skip
             return IdemNew()
-        if row["created_at"] <= now - timedelta(hours=24):
+        if row["created_at"] <= now - timedelta(seconds=ttl_seconds):
             row.update(
                 hash=request_hash,
                 status=None,
@@ -265,9 +271,9 @@ class FakeIdempotency:
         row = self._s.idempotency[(scope, key)]
         row.update(status=status_code, response=dict(response), locked_until=None)
 
-    async def release(self, scope: str, key: str) -> None:
+    async def release(self, scope: str, key: str, *, force: bool = False) -> None:
         row = self._s.idempotency.get((scope, key))
-        if row is not None and row["status"] is None:
+        if row is not None and (force or row["status"] is None):
             del self._s.idempotency[(scope, key)]
 
     async def delete_older_than(self, cutoff: datetime) -> int:

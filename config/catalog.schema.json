@@ -31,7 +31,9 @@
         "api_base_url": { "$ref": "#/$defs/url" },
         "scopes": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "allowed_hosts": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/host" } },
-        "revoke_kind": { "enum": ["github_grant", "rfc7009", null] },
+        "revoke_kind": { "enum": ["github_grant", "rfc7009", "none", null] },
+        "send_resource": { "type": "boolean" },
+        "authorize_extra_params": { "type": "object", "additionalProperties": { "type": "string" } },
         "account_label_from": { "type": "string", "minLength": 1 },
         "tools": {
           "type": "object",

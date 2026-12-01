@@ -6,7 +6,7 @@ from uuid import UUID
 
 from connector.app.plan_gate import PlanGate
 from connector.app.ports import OAuthClientResolver, UnitOfWork
-from connector.domain.catalog import Catalog
+from connector.domain.catalog import Catalog, revokes_at_app
 from connector.domain.connection import ConnStatus
 
 
@@ -18,6 +18,7 @@ class AppView:
     status: str  # not_connected | active | needs_reauth
     connection_id: UUID | None = None
     account_label: str | None = None
+    revoke_at_app: bool = True
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,7 @@ class ListApps:
                     status=status,
                     connection_id=conn.id if conn else None,
                     account_label=conn.account_label if conn else None,
+                    revoke_at_app=revokes_at_app(spec),
                 )
             )
         allowed = limits.connectors if known and limits.connectors >= 0 else None

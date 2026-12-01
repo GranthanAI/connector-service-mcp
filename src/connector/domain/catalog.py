@@ -54,11 +54,18 @@ class AppSpec:
     tools: Mapping[str, ToolSpec]  # keyed by remote_name
     account_label_from: str | None = None
     api_base_url: str | None = None  # the app's REST API (account label, grant revoke)
+    send_resource: bool = (
+        True  # send resource=<mcp_url> (RFC 8707) on authorize and token requests (discovery apps)
+    )
+    authorize_extra_params: Mapping[str, str] = field(default_factory=dict)  # e.g. prompt=consent
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "allowed_hosts", frozenset(self.allowed_hosts))
         object.__setattr__(self, "scopes", tuple(self.scopes))
         object.__setattr__(self, "tools", MappingProxyType(dict(self.tools)))
+        object.__setattr__(
+            self, "authorize_extra_params", MappingProxyType(dict(self.authorize_extra_params))
+        )
         problems = self.problems()
         if problems:
             raise CatalogError(problems)
@@ -125,3 +132,9 @@ class Catalog:
 
     def exposed_names(self) -> frozenset[str]:
         return frozenset(self._by_exposed)
+
+
+def revokes_at_app(app: AppSpec) -> bool:
+    """True when disconnecting also revokes the grant at the app. False (`revoke_kind: none`): the app has no
+    revocation endpoint, so the user must remove GranthanAI in the app's own settings."""
+    return app.revoke_kind not in (None, "none")
