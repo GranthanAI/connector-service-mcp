@@ -15,6 +15,7 @@ from connector.adapters.db.tables import (
     jobs,
     outbox,
     processed_events,
+    tool_calls,
 )
 from connector.adapters.kafka.codec import EventCodec
 from connector.app.events import OutboxEvent
@@ -30,6 +31,7 @@ from connector.app.records import (
     OutboxRecord,
     OutboxRow,
     Sealed,
+    ToolCallRecord,
 )
 
 
@@ -321,4 +323,34 @@ class SqlJobs:
             sa.update(jobs)
             .where(jobs.c.id == job_id)
             .values(payload={}, payload_sealed=None, payload_key_id=None)
+        )
+
+
+class SqlToolCalls:
+    def __init__(self, conn: AsyncConnection) -> None:
+        self._c = conn
+
+    async def insert_many(self, rows: Sequence[ToolCallRecord]) -> None:
+        if not rows:
+            return
+        await self._c.execute(
+            sa.insert(tool_calls),
+            [
+                {
+                    "id": r.id,
+                    "at": r.at,
+                    "user_id": r.user_id,
+                    "connection_id": r.connection_id,
+                    "app_id": r.app_id,
+                    "tool": r.tool,
+                    "risk": r.risk,
+                    "status": r.status,
+                    "latency_ms": r.latency_ms,
+                    "result_chars": r.result_chars,
+                    "truncated": r.truncated,
+                    "request_message_id": r.request_message_id,
+                    "trace_id": r.trace_id,
+                }
+                for r in rows
+            ],
         )

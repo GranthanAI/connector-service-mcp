@@ -6,6 +6,7 @@ from connector.observability import (
     REFRESH_TOTAL,
     TOOL_CALL_SECONDS,
     TOOL_CALLS,
+    TOOLS_LIST_SECONDS,
 )
 
 
@@ -22,3 +23,6 @@ class PrometheusMetrics:
 
     def client_broken(self, app: str) -> None:
         OAUTH_CLIENT_BROKEN.labels(app).inc()
+
+    def tools_list(self, cache: str, seconds: float) -> None:
+        TOOLS_LIST_SECONDS.labels(cache).observe(seconds)

@@ -1,0 +1,73 @@
+"""RemoteMcpAdapter: ConnectorAdapter over a remote MCP server (LLD 6.5).
+
+One session per call. list_tools follows the server's pagination (at most 5 pages). call_tool runs under a timeout.
+Every failure is translated (mapping.translate) into a connector error; the HTTP status the hooks recorded decides
+401 / 403 / 429 / 5xx, because the SDK hides it inside an ExceptionGroup.
+"""
+
+import asyncio
+from collections.abc import Mapping
+from typing import Any
+
+from connector.adapters.mcp.mapping import map_result, map_tool, translate
+from connector.adapters.mcp.session_factory import HttpOutcome, PerCallSessionFactory
+from connector.app.records import RemoteResult, RemoteTool
+from connector.domain.catalog import AppSpec
+from connector.domain.errors import ConnectorError
+from connector.domain.tokens import TokenSet
+
+MAX_PAGES = 5
+LIST_TIMEOUT_S = 4.0
+
+
+class RemoteMcpAdapter:
+    def __init__(self, factory: PerCallSessionFactory) -> None:
+        self._factory = factory
+
+    async def list_tools(self, app: AppSpec, token: TokenSet) -> list[RemoteTool]:
+        outcome = HttpOutcome()
+        tools: list[RemoteTool] = []
+        try:
+            async with asyncio.timeout(LIST_TIMEOUT_S):
+                async with self._factory.open(
+                    app, token.access_token, LIST_TIMEOUT_S, outcome
+                ) as client:
+                    cursor: str | None = None
+                    for _ in range(MAX_PAGES):
+                        page = await client.list_tools(cursor=cursor)
+                        tools.extend(map_tool(t) for t in page.tools)
+                        cursor = page.next_cursor
+                        if not cursor:
+                            break
+        except ConnectorError:
+            raise
+        except BaseException as exc:
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            raise translate(exc, outcome) from None
+        return tools
+
+    async def call_tool(
+        self,
+        app: AppSpec,
+        token: TokenSet,
+        name: str,
+        args: Mapping[str, Any],
+        timeout_s: float,
+    ) -> RemoteResult:
+        outcome = HttpOutcome()
+        try:
+            async with asyncio.timeout(timeout_s):
+                async with self._factory.open(
+                    app, token.access_token, timeout_s, outcome
+                ) as client:
+                    result = await client.call_tool(
+                        name, dict(args), read_timeout_seconds=timeout_s
+                    )
+            return map_result(result)
+        except ConnectorError:
+            raise
+        except BaseException as exc:
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            raise translate(exc, outcome) from None

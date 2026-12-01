@@ -1,7 +1,7 @@
 """Every port the use cases depend on (LLD 5.1). Adapters implement them; tests/fakes/ports.py implements them in
 memory. `app/` imports nothing from adapters, sqlalchemy, redis or cryptography."""
 
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 from types import TracebackType
@@ -119,6 +119,12 @@ class ConnectionEventRepo(Protocol):
     ) -> list[ConnectionEventRecord]: ...
 
 
+class ToolCallRepo(Protocol):
+    async def insert_many(self, rows: Sequence[ToolCallRecord]) -> None:
+        """One multi-row INSERT into the monthly-partitioned, insert-only tool_calls table."""
+        ...
+
+
 class ActionRepo(Protocol):
     """Phase 9 (table `pending_actions`, migration 0004). Declared now so the UnitOfWork shape is final."""
 
@@ -207,6 +213,8 @@ class UnitOfWork(Protocol):
     def conn_events(self) -> ConnectionEventRepo: ...
     @property
     def actions(self) -> ActionRepo: ...
+    @property
+    def tool_calls(self) -> ToolCallRepo: ...
     @property
     def outbox(self) -> OutboxRepo: ...
     @property
@@ -351,6 +359,12 @@ class ConnectorAdapter(Protocol):
     ) -> RemoteResult: ...
 
 
+class AppGuard(Protocol):
+    """Per-app resilience around a call to an app: a bulkhead (calls in flight) and a circuit breaker."""
+
+    async def run[T](self, app_id: str, fn: Callable[[], Awaitable[T]]) -> T: ...
+
+
 class AuditSink(Protocol):
     def record(self, row: ToolCallRecord) -> None:
         """Non-blocking."""
@@ -364,3 +378,4 @@ class Metrics(Protocol):
     def oauth(self, app: str, result: str) -> None: ...
     def refresh(self, app: str, result: str) -> None: ...
     def client_broken(self, app: str) -> None: ...
+    def tools_list(self, cache: str, seconds: float) -> None: ...

@@ -15,6 +15,7 @@ from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, St
 from connector.app.connections import Disconnect, ListConnections
 from connector.app.plan_gate import PlanGate
 from connector.app.ports import (
+    AuditSink,
     Clock,
     ConcurrencyLimiter,
     DistributedLock,
@@ -28,7 +29,8 @@ from connector.app.ports import (
     UnitOfWork,
 )
 from connector.app.token_service import TokenService
-from connector.domain.catalog import Catalog
+from connector.app.tool_service import CallTool, ListUserTools, ToolFetcher
+from connector.domain.catalog import AdapterKind, Catalog
 from connector.jobs.handlers import JobDeps
 from connector.settings import Settings
 
@@ -53,6 +55,9 @@ class Container:
     list_apps: ListApps
     list_connections: ListConnections
     disconnect: Disconnect
+    list_tools: ListUserTools
+    call_tool: CallTool
+    audit: AuditSink
     start_connect: StartConnect
     start_reconnect: StartReconnect
     token_service: TokenService
@@ -60,7 +65,14 @@ class Container:
     complete_connect: CompleteConnect
     job_deps: JobDeps
     probes: Mapping[str, Probe] = field(default_factory=dict)
+    startups: list[Closer] = field(
+        default_factory=list
+    )  # run when the API starts (the audit writer)
     closers: list[Closer] = field(default_factory=list)
+
+    async def startup(self) -> None:
+        for starter in self.startups:
+            await starter()
 
     async def close(self) -> None:
         for closer in reversed(self.closers):
@@ -68,6 +80,7 @@ class Container:
 
 
 def build_container(settings: Settings) -> Container:
+    from connector.adapters.audit.batch_writer import AuditBatchWriter
     from connector.adapters.billing.grpc_client import BillingGrpcClient
     from connector.adapters.catalog.yaml_loader import load_catalog
     from connector.adapters.crypto.aesgcm_cipher import AesGcmCipher
@@ -75,6 +88,9 @@ def build_container(settings: Settings) -> Container:
     from connector.adapters.db.uow import SqlUnitOfWork
     from connector.adapters.http.outbound import OutboundHttp
     from connector.adapters.ids import Uuid7Generator
+    from connector.adapters.kafka.tool_called import ToolCalledPublisher
+    from connector.adapters.mcp.remote_adapter import RemoteMcpAdapter
+    from connector.adapters.mcp.session_factory import PerCallSessionFactory
     from connector.adapters.metrics import PrometheusMetrics
     from connector.adapters.oauth.account_info import (
         AccountInfoRouter,
@@ -86,6 +102,7 @@ def build_container(settings: Settings) -> Container:
     from connector.adapters.oauth.registration import ClientResolver
     from connector.adapters.oauth.token_client import TokenClient
     from connector.adapters.probes import kafka_probe, postgres_probe, valkey_probe
+    from connector.adapters.resilience.guard import ResilienceGuard
     from connector.adapters.valkey.client import make_client
     from connector.adapters.valkey.keys import KeyBuilder
     from connector.adapters.valkey.limits_cache import ValkeyLimitsCache
@@ -120,6 +137,14 @@ def build_container(settings: Settings) -> Container:
 
     def uow_factory() -> UnitOfWork:
         return SqlUnitOfWork(engine)
+
+    adapters = {
+        AdapterKind.REMOTE_MCP: RemoteMcpAdapter(
+            PerCallSessionFactory(OutboundHttp(settings.OUTBOUND_TIMEOUT_S))
+        )
+    }
+    guard = ResilienceGuard(clock, settings.APP_MAX_CONCURRENCY)
+    audit = AuditBatchWriter(uow_factory, ToolCalledPublisher(producer))
 
     outbound = OutboundHttp(settings.OUTBOUND_TIMEOUT_S)
     lock = ValkeyLock(valkey)
@@ -164,6 +189,18 @@ def build_container(settings: Settings) -> Container:
         PrometheusMetrics(),
     )
     rate_limiter = ValkeyRateLimiter(valkey, keys, buckets)
+    concurrency = ValkeyConcurrencyLimiter(valkey)
+    fetcher = ToolFetcher(catalog, adapters, token_service, tool_cache, guard)
+    list_tools = ListUserTools(
+        fetcher, uow_factory, plan_gate, tool_cache, metrics, settings.MAX_TOOLS_PER_USER
+    )
+    call_tool = CallTool(
+        fetcher, uow_factory, plan_gate, token_service, adapters, guard, rate_limiter, concurrency, keys.user_calls,
+        audit, metrics, clock, ids,
+        result_max_chars=settings.TOOL_RESULT_MAX_CHARS,
+        deadline_s=settings.TOOL_CALL_DEADLINE_S,
+        mcp_timeout_s=settings.MCP_CALL_TIMEOUT_S,
+    )  # fmt: skip
 
     return Container(
         settings=settings,
@@ -176,12 +213,16 @@ def build_container(settings: Settings) -> Container:
         tool_cache=tool_cache,
         lock=lock,
         rate_limiter=rate_limiter,
-        concurrency=ValkeyConcurrencyLimiter(valkey),
+        concurrency=concurrency,
         plan_gate=plan_gate,
         producer=producer,
         list_apps=ListApps(catalog, uow_factory, plan_gate, clients),
         list_connections=ListConnections(catalog, uow_factory),
         disconnect=Disconnect(uow_factory, cipher, ids, clock, tool_cache, catalog),
+        list_tools=list_tools,
+        call_tool=call_tool,
+        audit=audit,
+        startups=[audit.start],
         start_connect=StartConnect(
             deps, rate_limiter=rate_limiter, callback_url=settings.oauth_callback_url
         ),
@@ -203,5 +244,12 @@ def build_container(settings: Settings) -> Container:
             "valkey": valkey_probe(valkey),
             "kafka": kafka_probe(settings.KAFKA_BOOTSTRAP_SERVERS),
         },
-        closers=[engine.dispose, valkey.aclose, billing.close, producer.stop, outbound.close],
+        closers=[
+            audit.stop,
+            engine.dispose,
+            valkey.aclose,
+            billing.close,
+            producer.stop,
+            outbound.close,
+        ],
     )

@@ -12,6 +12,8 @@ from fastapi import FastAPI
 from connector.api import errors
 from connector.api.health import router as health_router
 from connector.api.internal.ping import router as ping_router
+from connector.api.internal.tools import router as tools_router
+from connector.api.internal.users import router as users_router
 from connector.api.middleware.body_limit import BodyLimitMiddleware
 from connector.api.middleware.correlation import CorrelationMiddleware
 from connector.api.middleware.gateway_auth import GatewayAuthMiddleware, parse_secrets
@@ -26,6 +28,7 @@ from connector.wiring import Container
 def create_app(container: Container) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        await container.startup()
         try:
             yield
         finally:
@@ -43,6 +46,8 @@ def create_app(container: Container) -> FastAPI:
     app.include_router(connect_router, prefix="/connectors/v1")
     app.include_router(callback_router, prefix="/connectors/v1")
     app.include_router(ping_router, prefix="/internal")
+    app.include_router(tools_router, prefix="/internal/v1")
+    app.include_router(users_router, prefix="/internal/v1")
 
     # add_middleware puts the last one added outermost
     app.add_middleware(ServiceAuthMiddleware)

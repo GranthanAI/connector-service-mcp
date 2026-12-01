@@ -24,6 +24,7 @@ from connector.adapters.db.repos.plumbing import (
     SqlInbox,
     SqlJobs,
     SqlOutbox,
+    SqlToolCalls,
 )
 from connector.adapters.kafka.codec import EventCodec
 from connector.app.ports import ActionRepo
@@ -56,6 +57,7 @@ class SqlUnitOfWork:
         self.inbox = SqlInbox(conn)
         self.idempotency = SqlIdempotency(conn)
         self.jobs = SqlJobs(conn)
+        self.tool_calls = SqlToolCalls(conn)
         return self
 
     async def commit(self) -> None:

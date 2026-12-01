@@ -1,0 +1,418 @@
+"""ListUserTools and CallTool (LLD 5.3): what llm-service sees and does with a user's connected apps.
+
+ListUserTools: the per-user list is cached under a generation counter (a connect, disconnect or status change bumps
+it); concurrent misses for one user share one computation; each connected app is asked in parallel with a 4 s limit,
+and one app failing drops only its tools. Only tools named in the catalogue are ever shown (an extra tool the server
+offers is invisible), with the catalogue's description in place of the server's. Write tools stay hidden until Phase 9.
+
+CallTool: ten steps, inside a total budget of TOOL_CALL_DEADLINE_S (12 s) that each step is given what is left of.
+"""
+
+import asyncio
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+import structlog
+
+from connector.app.convert import domain_connection
+from connector.app.plan_gate import PlanGate
+from connector.app.ports import (
+    AppGuard,
+    AuditSink,
+    Clock,
+    ConcurrencyLimiter,
+    ConnectorAdapter,
+    IdGenerator,
+    Metrics,
+    RateLimiter,
+    ToolCache,
+    UnitOfWork,
+)
+from connector.app.records import (
+    ConnectionRecord,
+    ExposedTool,
+    RemoteResult,
+    RemoteTool,
+    ToolCallRecord,
+)
+from connector.app.token_service import TokenService
+from connector.domain.catalog import AdapterKind, AppSpec, Catalog, Risk
+from connector.domain.connection import ConnStatus
+from connector.domain.errors import (
+    AppAuthError,
+    CallTimeout,
+    ConnectorError,
+    ConnectorLimit,
+    InvalidArgs,
+    NeedsReauth,
+    NotConnected,
+    RateLimited,
+    ToolFailed,
+    ToolNotAllowed,
+    ToolSchemaTooLarge,
+)
+from connector.domain.limits import PlanLimits, pick_usable_connections
+from connector.domain.policy import Decision, decide_call
+from connector.domain.results import flatten_content, truncate_text
+from connector.domain.schemas import trim_schema, validate_args
+
+log = structlog.get_logger("connector.tools")
+USER_LIST_TTL_S = 300
+PER_APP_LIST_TIMEOUT_S = 4.0
+DESCRIPTION_MAX = 300
+CALLS_IN_FLIGHT = 3
+ERROR_TEXT_MAX = 300
+
+
+@dataclass(frozen=True)
+class ToolsView:
+    catalog_version: str
+    tools: list[ExposedTool]
+
+
+@dataclass(frozen=True)
+class CallToolCommand:
+    user_id: UUID
+    tool: str
+    args: Mapping[str, Any]
+    request_message_id: str | None = None
+    conversation_id: str | None = None
+    trace_id: str | None = None
+
+
+@dataclass(frozen=True)
+class CallToolOk:
+    app_id: str
+    tool: str
+    content: str
+    truncated: bool
+    result_chars: int
+
+
+class ToolFetcher:
+    """The tools an app's server offers for one connection: from the cache, else asked of the app."""
+
+    def __init__(
+        self,
+        catalog: Catalog,
+        adapters: Mapping[AdapterKind, ConnectorAdapter],
+        token_service: TokenService,
+        tool_cache: ToolCache,
+        guard: AppGuard,
+    ) -> None:
+        self.catalog = catalog
+        self._adapters = adapters
+        self._tokens = token_service
+        self._cache = tool_cache
+        self._guard = guard
+
+    async def remote_tools(self, conn: ConnectionRecord, app: AppSpec) -> list[RemoteTool]:
+        cached = await self._cache.get_remote_tools(conn.id, self.catalog.version)
+        if cached is not None:
+            return cached
+        token = await self._tokens.get_fresh_token(conn)
+        adapter = self._adapters[app.adapter]
+        try:
+            tools = await self._guard.run(app.app_id, lambda: adapter.list_tools(app, token))
+        except AppAuthError:  # one forced refresh, then once more
+            token = await self._tokens.get_fresh_token(conn, force=True)
+            tools = await self._guard.run(app.app_id, lambda: adapter.list_tools(app, token))
+        await self._cache.set_remote_tools(conn.id, self.catalog.version, tools)
+        return tools
+
+
+class ListUserTools:
+    def __init__(
+        self,
+        fetcher: ToolFetcher,
+        uow_factory: Callable[[], UnitOfWork],
+        plan_gate: PlanGate,
+        tool_cache: ToolCache,
+        metrics: Metrics,
+        max_tools: int,
+    ) -> None:
+        self._fetcher = fetcher
+        self._catalog = fetcher.catalog
+        self._uow_factory = uow_factory
+        self._plan_gate = plan_gate
+        self._cache = tool_cache
+        self._metrics = metrics
+        self._max_tools = max_tools
+        self._inflight: dict[UUID, asyncio.Future[list[ExposedTool]]] = {}
+
+    async def __call__(self, user_id: UUID) -> ToolsView:
+        started = time.monotonic()
+        cached = await self._cache.get_user_tools(user_id)
+        if cached is not None:
+            self._metrics.tools_list("hit", time.monotonic() - started)
+            return ToolsView(self._catalog.version, cached)
+        tools = await self._singleflight(user_id)
+        self._metrics.tools_list("miss", time.monotonic() - started)
+        return ToolsView(self._catalog.version, tools)
+
+    async def _singleflight(self, user_id: UUID) -> list[ExposedTool]:
+        running = self._inflight.get(user_id)
+        if running is not None:
+            return await asyncio.shield(running)
+        future: asyncio.Future[list[ExposedTool]] = asyncio.get_running_loop().create_future()
+        self._inflight[user_id] = future
+        try:
+            result = await self._compute(user_id)
+            future.set_result(result)
+            return result
+        except BaseException as exc:
+            future.set_exception(exc)
+            future.exception()  # mark it retrieved: followers may not exist
+            raise
+        finally:
+            self._inflight.pop(user_id, None)
+
+    async def _compute(self, user_id: UUID) -> list[ExposedTool]:
+        generation = await self._cache.generation(
+            user_id
+        )  # read BEFORE computing, so a bump in between wins
+        async with self._uow_factory() as uow:
+            live = await uow.connections.list_for_user(user_id, live_only=True)
+        limits = await self._plan_gate.for_listing(user_id)
+        active = {c.id: c for c in live if c.status is ConnStatus.ACTIVE}
+        usable = pick_usable_connections(limits, [domain_connection(c) for c in active.values()])
+        conns = [active[c.id] for c in usable]
+
+        results = await asyncio.gather(*(self._for_connection(c) for c in conns))
+        by_app = {c.app_id: tools for c, tools in zip(conns, results, strict=True)}
+        ordered = self._order(by_app)[: self._max_tools]
+        await self._cache.set_user_tools(user_id, ordered, USER_LIST_TTL_S, generation=generation)
+        return ordered
+
+    async def _for_connection(self, conn: ConnectionRecord) -> list[ExposedTool]:
+        app = self._catalog.apps.get(conn.app_id)
+        if app is None or not app.enabled:
+            return []
+        try:
+            async with asyncio.timeout(PER_APP_LIST_TIMEOUT_S):
+                remote = await self._fetcher.remote_tools(conn, app)
+        except (ConnectorError, TimeoutError) as exc:  # this app only: its tools are left out
+            code = exc.code if isinstance(exc, ConnectorError) else "TIMEOUT"
+            log.warning("tools_list_failed", app_id=app.app_id, code=code)
+            return []
+        return self._expose(app, remote)
+
+    def _expose(self, app: AppSpec, remote: list[RemoteTool]) -> list[ExposedTool]:
+        offered = {t.name: t for t in remote}
+        exposed: list[ExposedTool] = []
+        for (
+            name,
+            spec,
+        ) in app.tools.items():  # catalogue order; the server's extra tools are never looked at
+            tool = offered.get(name)
+            if tool is None or spec.risk is not Risk.READ:  # write tools stay hidden until Phase 9
+                continue
+            try:
+                parameters = trim_schema(dict(tool.input_schema))
+            except ToolSchemaTooLarge:
+                log.warning("tool_schema_too_large", app_id=app.app_id, tool=name)
+                continue
+            exposed.append(
+                ExposedTool(
+                    name=self._catalog.exposed_name(app.app_id, name),
+                    app_id=app.app_id,
+                    description=(spec.description or tool.description)[:DESCRIPTION_MAX],
+                    parameters=parameters,
+                    when_to_use=spec.when_to_use,
+                    when_not_to_use=spec.when_not_to_use,
+                    user_description=spec.user_description,
+                    user_selectable=spec.user_selectable,
+                    risk=spec.risk.value,
+                )
+            )
+        return exposed
+
+    def _order(self, by_app: Mapping[str, list[ExposedTool]]) -> list[ExposedTool]:
+        """Read tools first, then by catalogue order (app order, then tool order)."""
+        flat = [t for app_id in self._catalog.apps if app_id in by_app for t in by_app[app_id]]
+        return sorted(
+            flat, key=lambda t: t.risk != Risk.READ.value
+        )  # stable: keeps catalogue order inside each group
+
+
+class CallTool:
+    def __init__(
+        self,
+        fetcher: ToolFetcher,
+        uow_factory: Callable[[], UnitOfWork],
+        plan_gate: PlanGate,
+        token_service: TokenService,
+        adapters: Mapping[AdapterKind, ConnectorAdapter],
+        guard: AppGuard,
+        rate_limiter: RateLimiter,
+        concurrency: ConcurrencyLimiter,
+        calls_key: Callable[[UUID], str],
+        audit: AuditSink,
+        metrics: Metrics,
+        clock: Clock,
+        ids: IdGenerator,
+        *,
+        result_max_chars: int,
+        deadline_s: float,
+        mcp_timeout_s: float,
+    ) -> None:
+        self._fetcher = fetcher
+        self._catalog = fetcher.catalog
+        self._uow_factory = uow_factory
+        self._plan_gate = plan_gate
+        self._tokens = token_service
+        self._adapters = adapters
+        self._guard = guard
+        self._rate_limiter = rate_limiter
+        self._concurrency = concurrency
+        self._calls_key = calls_key
+        self._audit = audit
+        self._metrics = metrics
+        self._clock = clock
+        self._ids = ids
+        self._result_max = result_max_chars
+        self._deadline_s = deadline_s
+        self._mcp_timeout_s = mcp_timeout_s
+
+    async def __call__(self, cmd: CallToolCommand) -> CallToolOk:
+        started = time.monotonic()
+        status, risk = "INTERNAL", "read"
+        app_id, conn_id = "", None
+        chars: int | None = None
+        truncated = False
+        try:
+            app_id, remote = self._catalog.split(cmd.tool)  # ToolNotAllowed for an unknown name
+            app = self._catalog.app(app_id)
+            spec = app.tools[remote]
+            risk = spec.risk.value
+            if spec.risk is not Risk.READ or not app.enabled:
+                raise ToolNotAllowed(
+                    "this tool is not available"
+                )  # write tools arrive with Phase 9
+            conn = await self._connection(cmd.user_id, app_id)
+            conn_id = conn.id
+            limits = await self._plan_gate.for_calls(cmd.user_id)
+            await self._check_usable(cmd.user_id, conn, limits)
+            await self._validate(conn, app, remote, cmd.args, started)
+
+            decision = await self._rate_limiter.take("tool_calls_user", str(cmd.user_id))
+            if not decision.allowed:
+                raise RateLimited("too many tool calls", retry_after=decision.retry_after_s)
+            async with self._concurrency.slot(
+                self._calls_key(cmd.user_id), CALLS_IN_FLIGHT, 20_000
+            ) as got:
+                if not got:
+                    raise RateLimited("too many tool calls at once", retry_after=1)
+                verdict, reason = decide_call(spec, limits, 0)
+                if verdict is not Decision.RUN:
+                    raise ToolNotAllowed(reason or "this tool is not available")
+                result = await self._call(conn, app, remote, cmd.args, started)
+
+            if result.is_error:  # the app is up; the call itself failed. Not a breaker failure.
+                text = flatten_content(result.parts)[:ERROR_TEXT_MAX]
+                raise ToolFailed(text or "the tool reported an error")
+            text, truncated, total = truncate_text(flatten_content(result.parts), self._result_max)
+            if truncated:
+                text += f"\n[cut: {total - len(text)} more characters]"
+            chars = total
+            status = "ok"
+            return CallToolOk(app_id, cmd.tool, text, truncated, total)
+        except ConnectorError as exc:
+            status = exc.code
+            raise
+        finally:
+            seconds = time.monotonic() - started
+            self._metrics.tool_call(app_id or "unknown", cmd.tool, status, seconds)
+            if app_id:
+                self._audit.record(
+                    ToolCallRecord(
+                        id=self._ids.new(),
+                        at=self._clock.now(),
+                        user_id=cmd.user_id,
+                        connection_id=conn_id,
+                        app_id=app_id,
+                        tool=cmd.tool,
+                        risk=risk,
+                        status=status,
+                        latency_ms=int(seconds * 1000),
+                        result_chars=chars,
+                        truncated=truncated,
+                        request_message_id=cmd.request_message_id,
+                        trace_id=cmd.trace_id,
+                    )
+                )
+
+    # --- steps ---
+
+    def _left(self, started: float) -> float:
+        left = self._deadline_s - (time.monotonic() - started)
+        if left <= 0:
+            raise CallTimeout("the tool call ran out of time")
+        return left
+
+    async def _connection(self, user_id: UUID, app_id: str) -> ConnectionRecord:
+        async with self._uow_factory() as uow:
+            conn = await uow.connections.get_live(user_id, app_id)
+        if conn is None:
+            raise NotConnected("this app is not connected")
+        if conn.status is ConnStatus.NEEDS_REAUTH:
+            raise NeedsReauth("this connection needs to be reconnected")
+        return conn
+
+    async def _check_usable(
+        self, user_id: UUID, conn: ConnectionRecord, limits: PlanLimits
+    ) -> None:
+        async with self._uow_factory() as uow:
+            live = await uow.connections.list_for_user(user_id, live_only=True)
+        active = [domain_connection(c) for c in live if c.status is ConnStatus.ACTIVE]
+        if conn.id not in {c.id for c in pick_usable_connections(limits, active)}:
+            raise ConnectorLimit("this connection is over your plan's limit")
+
+    async def _validate(
+        self,
+        conn: ConnectionRecord,
+        app: AppSpec,
+        remote: str,
+        args: Mapping[str, Any],
+        started: float,
+    ) -> None:
+        async with asyncio.timeout(min(self._left(started), 4.0)):
+            tools = await self._fetcher.remote_tools(conn, app)
+        tool = next((t for t in tools if t.name == remote), None)
+        if tool is None:
+            raise ToolNotAllowed("the app does not offer this tool")
+        problems = validate_args(dict(tool.input_schema), dict(args))
+        if problems:
+            raise InvalidArgs("; ".join(problems))  # field paths only, never values
+
+    async def _call(
+        self,
+        conn: ConnectionRecord,
+        app: AppSpec,
+        remote: str,
+        args: Mapping[str, Any],
+        started: float,
+    ) -> RemoteResult:
+        adapter = self._adapters[app.adapter]
+        async with asyncio.timeout(self._left(started)):
+            token = await self._tokens.get_fresh_token(conn)
+        try:
+            timeout = min(self._mcp_timeout_s, self._left(started))
+            return await self._guard.run(
+                app.app_id, lambda: adapter.call_tool(app, token, remote, args, timeout)
+            )
+        except AppAuthError:
+            # The app rejected the token we thought was fine: refresh once and retry once; a second 401 is final.
+            async with asyncio.timeout(self._left(started)):
+                token = await self._tokens.get_fresh_token(conn, force=True)
+            try:
+                timeout = min(self._mcp_timeout_s, self._left(started))
+                return await self._guard.run(
+                    app.app_id, lambda: adapter.call_tool(app, token, remote, args, timeout)
+                )
+            except AppAuthError:
+                await self._tokens.mark_needs_reauth(conn, "second_401")
+                raise NeedsReauth("the app keeps rejecting this sign-in") from None

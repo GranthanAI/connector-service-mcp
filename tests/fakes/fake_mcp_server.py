@@ -1,0 +1,158 @@
+"""A fake remote MCP server over Streamable HTTP, built with the installed SDK's server side (mcp.server.mcpserver) and
+served by uvicorn on 127.0.0.1:<random port> inside the test. Never talks to Notion or GitHub.
+
+Tools: search(query), fetch(id), create_page(title) (a write tool; our policy hides it), explode() (isError), slow(seconds),
+big(chars), rpc_error() (a JSON-RPC error), plus `extra_tool`, which no catalogue lists.
+
+It checks the bearer token (`tokens` is a set the test fills), records the headers of every request it saw, counts
+requests and tool calls, and has switches: `fail_next` (a queue of HTTP answers for the next requests: 401 once, 403,
+429 with Retry-After, 500), `always_status` (every request gets this status), `delay_s` (every request is slow).
+"""
+
+import asyncio
+import socket
+from dataclasses import dataclass, field
+from typing import Any
+
+import uvicorn
+from mcp.server.mcpserver import MCPServer
+from starlette.responses import Response
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+
+@dataclass
+class HttpFailure:
+    status: int
+    headers: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class FakeMcpServer:
+    tokens: set[str] = field(default_factory=lambda: {"good-token"})
+    fail_next: list[HttpFailure] = field(default_factory=list)  # consumed one per request
+    always_status: HttpFailure | None = None
+    delay_s: float = 0.0
+    requests_seen: list[dict[str, str]] = field(
+        default_factory=list
+    )  # lower-cased headers of every request
+    calls: dict[str, int] = field(default_factory=dict)  # tool name -> times called
+    last_args: dict[str, dict[str, Any]] = field(default_factory=dict)
+    list_calls: int = 0
+    port: int = 0
+    _server: uvicorn.Server | None = None
+    _task: "asyncio.Task[None] | None" = None
+
+    # --- the MCP server ---
+
+    def _build(self) -> MCPServer:
+        srv = MCPServer("fake-notion")
+
+        def counted(name: str, **args: Any) -> None:
+            self.calls[name] = self.calls.get(name, 0) + 1
+            self.last_args[name] = args
+
+        @srv.tool()
+        def search(query: str, limit: int = 5) -> str:
+            """The server's own description of search (replaced by ours)."""
+            counted("search", query=query, limit=limit)
+            return f"found 3 results for {query}"
+
+        @srv.tool()
+        def fetch(id: str) -> str:
+            """Fetch one page."""
+            counted("fetch", id=id)
+            return f"page {id}: hello"
+
+        @srv.tool()
+        def create_page(title: str) -> str:
+            """Create a page."""
+            counted("create_page", title=title)
+            return f"created {title}"
+
+        @srv.tool()
+        def explode() -> str:
+            """Always fails."""
+            counted("explode")
+            raise ValueError("boom: the page is locked")
+
+        @srv.tool()
+        async def slow(seconds: float) -> str:
+            """Answers after a delay."""
+            counted("slow", seconds=seconds)
+            await asyncio.sleep(seconds)
+            return "slow done"
+
+        @srv.tool()
+        def big(chars: int) -> str:
+            """A long text (lines of 80 characters)."""
+            counted("big", chars=chars)
+            line = "x" * 79 + "\n"
+            return (line * (chars // 80 + 1))[:chars]
+
+        @srv.tool()
+        def extra_tool() -> str:
+            """A tool no catalogue lists: it must never be shown or called."""
+            counted("extra_tool")
+            return "extra"
+
+        return srv
+
+    def _app(self) -> ASGIApp:
+        inner = self._build().streamable_http_app()
+        outer = self
+
+        async def app(scope: Scope, receive: Receive, send: Send) -> None:
+            if scope["type"] != "http" or scope["path"] != "/mcp":
+                await inner(scope, receive, send)
+                return
+            headers = {k.decode().lower(): v.decode("latin-1") for k, v in scope["headers"]}
+            outer.requests_seen.append(headers)
+            if outer.delay_s:
+                await asyncio.sleep(outer.delay_s)
+            failure = outer.always_status or (outer.fail_next.pop(0) if outer.fail_next else None)
+            if failure is not None:
+                await Response(status_code=failure.status, headers=failure.headers)(
+                    scope, receive, send
+                )
+                return
+            if headers.get("authorization", "").removeprefix("Bearer ") not in outer.tokens:
+                await Response(
+                    status_code=401, headers={"WWW-Authenticate": 'Bearer error="invalid_token"'}
+                )(scope, receive, send)
+                return
+            await inner(scope, receive, send)
+
+        return app
+
+    # --- lifecycle ---
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    @property
+    def mcp_url(self) -> str:
+        return f"{self.base_url}/mcp"
+
+    async def start(self) -> str:
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        self.port = sock.getsockname()[1]
+        config = uvicorn.Config(self._app(), log_level="warning", lifespan="on")
+        self._server = uvicorn.Server(config)
+        self._task = asyncio.create_task(self._server.serve(sockets=[sock]))
+        while not self._server.started:
+            await asyncio.sleep(0.01)
+        return self.mcp_url
+
+    async def stop(self) -> None:
+        if self._server is not None:
+            self._server.should_exit = True
+            self._server.force_exit = True
+        if self._task is not None:
+            await self._task
+        self._server = self._task = None
+
+    def custom_headers_seen(self) -> set[str]:
+        """Names of the `x-mcp-*` headers any request carried."""
+        return {h for req in self.requests_seen for h in req if h.startswith("x-mcp-")}

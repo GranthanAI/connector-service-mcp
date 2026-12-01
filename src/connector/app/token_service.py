@@ -177,6 +177,10 @@ class TokenService:
         log.critical("refresh_commit_failed", app_id=conn.app_id, connection_id=str(conn.id))
         raise AppUnavailable("could not store the refreshed tokens")
 
+    async def mark_needs_reauth(self, conn: ConnectionRecord, reason: str) -> None:
+        """The app keeps rejecting this connection's token (a second 401 after a forced refresh)."""
+        await self._to_reauth(conn, reason)
+
     async def _to_reauth(self, conn: ConnectionRecord, reason: str) -> None:
         now = self._clock.now()
         async with self._uow_factory() as uow:

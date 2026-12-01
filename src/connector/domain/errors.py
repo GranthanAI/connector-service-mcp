@@ -230,3 +230,10 @@ class ClientRejected(ConnectorError):
 
     code = "CLIENT_REJECTED"
     http_status = 502
+
+
+class AppAuthError(ConnectorError):
+    """The app answered 401 to our access token. Internal: CallTool forces one refresh and retries, then needs_reauth."""
+
+    code = "APP_AUTH_ERROR"
+    http_status = 401

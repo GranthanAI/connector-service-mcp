@@ -41,6 +41,7 @@ from connector.app.records import (
     RateDecision,
     RemoteTool,
     Sealed,
+    ToolCallRecord,
 )
 from connector.domain.catalog import AppSpec
 from connector.domain.connection import ConnStatus
@@ -68,6 +69,7 @@ class FakeState:
     idempotency: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     jobs: dict[int, JobRecord] = field(default_factory=dict)
     job_seq: int = 0
+    tool_calls: list[ToolCallRecord] = field(default_factory=list)
 
 
 class FakeConnectionRepo:
@@ -410,6 +412,14 @@ class FakeJobs:
         self._s.jobs[job_id] = replace(self._s.jobs[job_id], payload={}, payload_sealed=None)
 
 
+class FakeToolCalls:
+    def __init__(self, s: FakeState) -> None:
+        self._s = s
+
+    async def insert_many(self, rows: Sequence[ToolCallRecord]) -> None:
+        self._s.tool_calls.extend(rows)
+
+
 class FakeUnitOfWork:
     """Works on a copy of the store; the copy replaces the store only on commit()."""
 
@@ -429,6 +439,7 @@ class FakeUnitOfWork:
         self.inbox = FakeInbox(s)
         self.idempotency = FakeIdempotency(s)
         self.jobs = FakeJobs(s)
+        self.tool_calls = FakeToolCalls(s)
         return self
 
     async def commit(self) -> None:
@@ -649,6 +660,7 @@ class FakeTokenEndpoint:
         self.refreshes: list[dict[str, str]] = []
         self.refresh_fail: Exception | None = None
         self.refresh_expires: datetime | None = None
+        self.refresh_delay: float = 0.0
 
     async def exchange(
         self, app: AppSpec, client: OAuthClient, meta: AuthServerMeta, code: str, verifier: str
@@ -690,9 +702,11 @@ class FakeMetrics:
         self.oauth_events: list[tuple[str, str]] = []
         self.refresh_events: list[tuple[str, str]] = []
         self.broken: list[str] = []
+        self.list_events: list[str] = []
+        self.calls: list[tuple[str, str, str]] = []
 
     def tool_call(self, app: str, tool: str, status: str, seconds: float) -> None:
-        pass
+        self.calls.append((app, tool, status))
 
     def oauth(self, app: str, result: str) -> None:
         self.oauth_events.append((app, result))
@@ -702,3 +716,16 @@ class FakeMetrics:
 
     def client_broken(self, app: str) -> None:
         self.broken.append(app)
+
+    def tools_list(self, cache: str, seconds: float) -> None:
+        self.list_events.append(cache)
+
+
+class FakeAuditSink:
+    """Keeps the audit rows in memory (the real writer batches them into Postgres)."""
+
+    def __init__(self) -> None:
+        self.rows: list[ToolCallRecord] = []
+
+    def record(self, row: ToolCallRecord) -> None:
+        self.rows.append(row)

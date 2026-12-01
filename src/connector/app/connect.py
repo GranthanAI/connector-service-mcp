@@ -5,7 +5,8 @@ use), exchanges the code, reads the account label, then stores the encrypted tok
 one transaction. Reconnect (a state that carries a connection id) is Phase 5.
 """
 
-from collections.abc import Callable
+import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from urllib.parse import urlencode
@@ -60,6 +61,7 @@ from connector.domain.oauth import DEFAULT_RETURN_TO, OAuthState, PkcePair, safe
 from connector.domain.tokens import TokenSet
 
 log = structlog.get_logger("connector.connect")
+_BACKGROUND: set[asyncio.Task[None]] = set()  # keeps fire-and-forget tasks alive until they finish
 STATE_TTL_S = 600
 
 
@@ -214,7 +216,9 @@ class CompleteConnect:
         account_info: AccountInfo,
         cipher: SecretCipher,
         tool_cache: ToolCache,
+        warm_up: Callable[[UUID], Awaitable[object]] | None = None,
     ) -> None:
+        self._warm_up = warm_up
         self._d = deps
         self._token_endpoint = token_endpoint
         self._account_info = account_info
@@ -313,9 +317,25 @@ class CompleteConnect:
             raise refusal
 
         await self._tool_cache.bump_user_generation(user_id)
-        # TODO(P6h): warm the tool list here with a fire-and-forget list_tools call (errors only logged).
+        self._warm(user_id)
         self._d.metrics.oauth(app.app_id, "connected")
         return ConnectResult(app.app_id, payload.return_to or DEFAULT_RETURN_TO, conn_id)
+
+    def _warm(self, user_id: UUID) -> None:
+        """Warm the user's tool list in the background: never delays the redirect, errors are only logged."""
+        if self._warm_up is None:
+            return
+        warm_up = self._warm_up
+
+        async def run() -> None:
+            try:
+                await warm_up(user_id)
+            except Exception as exc:
+                log.info("tool_warm_up_failed", error=type(exc).__name__)
+
+        task = asyncio.create_task(run())
+        _BACKGROUND.add(task)
+        task.add_done_callback(_BACKGROUND.discard)
 
     async def _reconnect(
         self,
@@ -374,6 +394,7 @@ class CompleteConnect:
         if refusal is not None:
             raise refusal
         await self._tool_cache.bump_user_generation(user_id)
+        self._warm(user_id)
         self._d.metrics.oauth(app.app_id, "reconnected")
         return ConnectResult(app.app_id, payload.return_to or DEFAULT_RETURN_TO, conn_id)
 

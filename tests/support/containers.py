@@ -9,6 +9,8 @@ from connector.adapters.catalog.yaml_loader import load_catalog
 from connector.adapters.http.outbound import OutboundHttp
 from connector.adapters.ids import Uuid7Generator
 from connector.adapters.kafka.producer import KafkaProducer
+from connector.adapters.mcp.remote_adapter import RemoteMcpAdapter
+from connector.adapters.mcp.session_factory import PerCallSessionFactory
 from connector.adapters.metrics import PrometheusMetrics
 from connector.adapters.oauth.account_info import (
     AccountInfoRouter,
@@ -19,31 +21,39 @@ from connector.adapters.oauth.client_store import StaticClientResolver
 from connector.adapters.oauth.discovery import OAuthMetadataDiscovery
 from connector.adapters.oauth.registration import ClientResolver
 from connector.adapters.oauth.token_client import TokenClient
+from connector.adapters.resilience.guard import ResilienceGuard
 from connector.adapters.valkey.keys import KeyBuilder
 from connector.app.catalog_service import ListApps
 from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
 from connector.app.connections import Disconnect, ListConnections
 from connector.app.plan_gate import PlanGate
 from connector.app.ports import (
+    AppGuard,
+    AuditSink,
     Clock,
     ConcurrencyLimiter,
     DistributedLock,
     EntitlementsPort,
     LimitsCache,
     Metrics,
+    OAuthClientResolver,
+    OAuthDiscovery,
     OAuthMetaCache,
     OAuthStateStore,
     RateLimiter,
     SecretCipher,
+    TokenEndpoint,
     ToolCache,
     UnitOfWork,
 )
 from connector.app.token_service import TokenService
-from connector.domain.catalog import Catalog
+from connector.app.tool_service import CallTool, ListUserTools, ToolFetcher
+from connector.domain.catalog import AdapterKind, Catalog
 from connector.jobs.handlers import JobDeps
 from connector.settings import Settings
 from connector.wiring import Container
 from tests.fakes.ports import (
+    FakeAuditSink,
     FakeCipher,
     FakeConcurrencyLimiter,
     FakeEntitlements,
@@ -98,13 +108,19 @@ def make_container(
     meta_cache: OAuthMetaCache | None = None,
     metrics: Metrics | None = None,
     keys: KeyBuilder | None = None,
+    token_endpoint: TokenEndpoint | None = None,
+    clients: OAuthClientResolver | None = None,
+    discovery: OAuthDiscovery | None = None,
+    audit: AuditSink | None = None,
+    guard: AppGuard | None = None,
+    catalog: Catalog | None = None,
 ) -> Container:
     settings = settings or make_settings()
     clock = clock or FrozenClock()
     cipher = cipher or FakeCipher()
     tool_cache = tool_cache or FakeToolCache()
     ids = Uuid7Generator()
-    catalog = load_catalog(settings.CATALOG_PATH, settings.disabled_apps)
+    catalog = catalog or load_catalog(settings.CATALOG_PATH, settings.disabled_apps)
     if (
         oauth_base_url is not None
     ):  # point GitHub at the fake server (http on 127.0.0.1 is allowed in tests only)
@@ -118,7 +134,7 @@ def make_container(
     rate_limiter = rate_limiter or FakeRateLimiter()
     lock = lock or FakeLock()
     outbound = OutboundHttp(5.0, allow_loopback_http=True)
-    discovery = OAuthMetadataDiscovery(outbound, meta_cache)
+    discovery = discovery or OAuthMetadataDiscovery(outbound, meta_cache)
     keys = keys or KeyBuilder()
     clients = ClientResolver(
         settings,
@@ -139,6 +155,25 @@ def make_container(
     deps = ConnectDeps(
         catalog, uow_factory, plan_gate, clients, discovery, state_store, clock, ids, metrics
     )
+    audit = audit or FakeAuditSink()
+    guard = guard or ResilienceGuard(clock, settings.APP_MAX_CONCURRENCY)
+    adapters = {
+        AdapterKind.REMOTE_MCP: RemoteMcpAdapter(
+            PerCallSessionFactory(outbound, record_headers=True)
+        )
+    }
+    concurrency = concurrency or FakeConcurrencyLimiter()
+    fetcher = ToolFetcher(catalog, adapters, token_service, tool_cache, guard)
+    list_tools = ListUserTools(
+        fetcher, uow_factory, plan_gate, tool_cache, metrics, settings.MAX_TOOLS_PER_USER
+    )
+    call_tool = CallTool(
+        fetcher, uow_factory, plan_gate, token_service, adapters, guard, rate_limiter, concurrency, keys.user_calls,
+        audit, metrics, clock, ids,
+        result_max_chars=settings.TOOL_RESULT_MAX_CHARS,
+        deadline_s=settings.TOOL_CALL_DEADLINE_S,
+        mcp_timeout_s=settings.MCP_CALL_TIMEOUT_S,
+    )  # fmt: skip
     return Container(
         settings=settings,
         clock=clock,
@@ -150,7 +185,7 @@ def make_container(
         tool_cache=tool_cache,
         lock=lock,
         rate_limiter=rate_limiter,
-        concurrency=concurrency or FakeConcurrencyLimiter(),
+        concurrency=concurrency,
         plan_gate=plan_gate,
         producer=KafkaProducer(
             "127.0.0.1:1"
@@ -158,6 +193,9 @@ def make_container(
         list_apps=ListApps(catalog, uow_factory, plan_gate, clients),
         list_connections=ListConnections(catalog, uow_factory),
         disconnect=Disconnect(uow_factory, cipher, ids, clock, tool_cache, catalog),
+        list_tools=list_tools,
+        call_tool=call_tool,
+        audit=audit,
         start_connect=StartConnect(
             deps, rate_limiter=rate_limiter, callback_url=settings.oauth_callback_url
         ),
@@ -170,6 +208,7 @@ def make_container(
             account_info=AccountInfoRouter(GitHubAccountInfo(outbound), IdentityAccountInfo()),
             cipher=cipher,
             tool_cache=tool_cache,
+            warm_up=list_tools,
         ),
         token_service=token_service,
         clients=clients,

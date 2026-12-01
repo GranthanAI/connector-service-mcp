@@ -35,6 +35,7 @@ class ToolSpec:
     description: str | None = None  # overrides the server's
     when_to_use: str = ""
     when_not_to_use: str = ""
+    user_description: str = ""  # short plain-language text for the UI
     summary_template: str | None = None  # required when risk == WRITE
 
 
@@ -58,6 +59,9 @@ class AppSpec:
         True  # send resource=<mcp_url> (RFC 8707) on authorize and token requests (discovery apps)
     )
     authorize_extra_params: Mapping[str, str] = field(default_factory=dict)  # e.g. prompt=consent
+    # Static, non-secret request headers for the app's MCP server (names X-MCP-*). A value of "{tools}" becomes the
+    # comma-separated remote names of the app's read tools, so the header follows the catalogue.
+    mcp_headers: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "allowed_hosts", frozenset(self.allowed_hosts))
@@ -74,6 +78,11 @@ class AppSpec:
         found: list[str] = []
         if not APP_ID_RE.match(self.app_id):
             found.append(f"app id {self.app_id!r} must match {APP_ID_RE.pattern}")
+        for header in self.mcp_headers:
+            if not MCP_HEADER.match(header):
+                found.append(
+                    f"{self.app_id}: mcp header {header!r} must match {MCP_HEADER.pattern}"
+                )
         for key, tool in self.tools.items():
             if key != tool.remote_name:
                 found.append(f"{self.app_id}: tool key {key!r} differs from its remote_name")
@@ -132,6 +141,15 @@ class Catalog:
 
     def exposed_names(self) -> frozenset[str]:
         return frozenset(self._by_exposed)
+
+
+MCP_HEADER = re.compile(r"^X-MCP-[A-Za-z-]+$")
+
+
+def mcp_request_headers(app: AppSpec) -> dict[str, str]:
+    """The app's static MCP headers with `{tools}` replaced by its read tools."""
+    read = ",".join(t.remote_name for t in app.tools.values() if t.risk is Risk.READ)
+    return {name: value.replace("{tools}", read) for name, value in app.mcp_headers.items()}
 
 
 def revokes_at_app(app: AppSpec) -> bool:
