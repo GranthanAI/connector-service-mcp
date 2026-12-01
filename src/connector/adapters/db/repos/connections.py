@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from connector.adapters.db.tables import connections
+from connector.adapters.db.tables import connections, credentials
 from connector.app.records import ConnectionRecord
 from connector.domain.connection import Connection, ConnStatus
 from connector.domain.errors import AlreadyConnected
@@ -32,6 +32,8 @@ def to_record(row: Any) -> ConnectionRecord:
         last_used_at=row.last_used_at,
         needs_reauth_since=row.needs_reauth_since,
         revoked_at=row.revoked_at,
+        oauth_client_id=row.oauth_client_id,
+        first_authorized_at=row.first_authorized_at,
     )
 
 
@@ -89,6 +91,8 @@ class SqlConnectionRepo:
             "last_used_at": rec.last_used_at,
             "needs_reauth_since": rec.needs_reauth_since,
             "revoked_at": rec.revoked_at,
+            "oauth_client_id": rec.oauth_client_id,
+            "first_authorized_at": rec.first_authorized_at,
         }
         # A savepoint keeps the surrounding transaction usable after the unique violation.
         try:
@@ -129,3 +133,39 @@ class SqlConnectionRepo:
             .where(connections.c.id.in_(list(conn_ids)))
             .values(last_used_at=at)
         )
+
+    async def update_grant(
+        self, conn_id: UUID, oauth_client_id: str | None, first_authorized_at: datetime
+    ) -> None:
+        """A reconnect: the grant now belongs to the current client and starts its 180 days again."""
+        await self._c.execute(
+            sa.update(connections)
+            .where(connections.c.id == conn_id)
+            .values(oauth_client_id=oauth_client_id, first_authorized_at=first_authorized_at)
+        )
+
+    async def refresh_candidates(
+        self, *, used_since: datetime, expiring_before: datetime, idle_before: datetime, limit: int
+    ) -> list[ConnectionRecord]:
+        """Active connections with a refresh token that should be refreshed ahead of use, oldest refresh first:
+        (a) used since `used_since` and the access token expires before `expiring_before`; or
+        (b) not refreshed since `idle_before` (an app's idle limit on refresh tokens must not log users out)."""
+        q = (
+            sa.select(connections)
+            .join(credentials, credentials.c.connection_id == connections.c.id)
+            .where(
+                connections.c.status == "active",
+                credentials.c.refresh_token.is_not(None),
+                sa.or_(
+                    sa.and_(
+                        connections.c.last_used_at >= used_since,
+                        credentials.c.expires_at.is_not(None),
+                        credentials.c.expires_at <= expiring_before,
+                    ),
+                    credentials.c.updated_at <= idle_before,
+                ),
+            )
+            .order_by(credentials.c.updated_at, connections.c.id)
+            .limit(limit)
+        )
+        return [to_record(r) for r in (await self._c.execute(q)).all()]

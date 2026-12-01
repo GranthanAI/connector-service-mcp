@@ -59,7 +59,7 @@ from tests.support.clock import FrozenClock
 class FakeState:
     connections: dict[UUID, ConnectionRecord] = field(default_factory=dict)
     credentials: dict[UUID, CredentialRecord] = field(default_factory=dict)
-    oauth_clients: dict[str, OAuthClientRecord] = field(default_factory=dict)
+    oauth_clients: dict[tuple[str, str], OAuthClientRecord] = field(default_factory=dict)
     events: list[ConnectionEventRecord] = field(default_factory=list)
     actions: dict[UUID, ActionRecord] = field(default_factory=dict)
     outbox: list[tuple[int, OutboxRecord, datetime | None]] = field(default_factory=list)
@@ -118,6 +118,32 @@ class FakeConnectionRepo:
             if cid in self._s.connections:
                 self._s.connections[cid] = replace(self._s.connections[cid], last_used_at=at)
 
+    async def update_grant(
+        self, conn_id: UUID, oauth_client_id: str | None, first_authorized_at: datetime
+    ) -> None:
+        c = self._s.connections[conn_id]
+        self._s.connections[conn_id] = replace(
+            c, oauth_client_id=oauth_client_id, first_authorized_at=first_authorized_at
+        )
+
+    async def refresh_candidates(
+        self, *, used_since: datetime, expiring_before: datetime, idle_before: datetime, limit: int
+    ) -> list[ConnectionRecord]:
+        found = []
+        for c in self._s.connections.values():
+            cred = self._s.credentials.get(c.id)
+            if c.status is not ConnStatus.ACTIVE or cred is None or cred.refresh_token is None:
+                continue
+            soon = (
+                c.last_used_at is not None
+                and c.last_used_at >= used_since
+                and cred.expires_at is not None
+                and cred.expires_at <= expiring_before
+            )
+            if soon or cred.updated_at <= idle_before:
+                found.append((cred.updated_at, c.id, c))
+        return [c for _, _, c in sorted(found, key=lambda t: (t[0], t[1]))[:limit]]
+
 
 class FakeCredentialRepo:
     def __init__(self, s: FakeState) -> None:
@@ -154,10 +180,33 @@ class FakeOAuthClientRepo:
         self._s = s
 
     async def get(self, app_id: str) -> OAuthClientRecord | None:
-        return self._s.oauth_clients.get(app_id)
+        for (app, _), rec in self._s.oauth_clients.items():
+            if app == app_id and rec.is_current:
+                return rec
+        return None
+
+    async def get_by_id(self, app_id: str, client_id: str) -> OAuthClientRecord | None:
+        return self._s.oauth_clients.get((app_id, client_id))
+
+    async def list_for_app(self, app_id: str) -> list[OAuthClientRecord]:
+        rows = [r for (app, _), r in self._s.oauth_clients.items() if app == app_id]
+        return sorted(rows, key=lambda r: r.registered_at)
 
     async def upsert(self, rec: OAuthClientRecord) -> None:
-        self._s.oauth_clients[rec.app_id] = rec
+        if rec.is_current:
+            for key, other in list(self._s.oauth_clients.items()):
+                if key[0] == rec.app_id and key[1] != rec.client_id:
+                    self._s.oauth_clients[key] = replace(other, is_current=False)
+        self._s.oauth_clients[(rec.app_id, rec.client_id)] = rec
+
+    async def set_current(self, app_id: str, client_id: str) -> None:
+        for key, other in list(self._s.oauth_clients.items()):
+            if key[0] == app_id:
+                self._s.oauth_clients[key] = replace(other, is_current=key[1] == client_id)
+
+    async def mark_broken(self, app_id: str, client_id: str, at: datetime) -> None:
+        rec = self._s.oauth_clients[(app_id, client_id)]
+        self._s.oauth_clients[(app_id, client_id)] = replace(rec, broken_at=at)
 
     async def iter_by_key(self, key_id: str, batch: int) -> AsyncIterator[list[OAuthClientRecord]]:
         rows = sorted(
@@ -166,7 +215,7 @@ class FakeOAuthClientRepo:
                 for c in self._s.oauth_clients.values()
                 if c.client_secret and c.client_secret.key_id == key_id
             ),
-            key=lambda c: c.app_id,
+            key=lambda c: (c.app_id, c.client_id),
         )
         for i in range(0, len(rows), batch):
             yield rows[i : i + batch]

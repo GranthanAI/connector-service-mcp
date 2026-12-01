@@ -216,25 +216,137 @@ async def test_a_connection_with_credentials_survives_only_with_its_parent(
 
 async def test_oauth_clients(app_engine: AsyncEngine) -> None:
     app = f"dcr{uuid4().hex[:8]}"
+    uris = ("https://a.example/cb", "https://b.example/cb")
     rec = OAuthClientRecord(
-        app, "client-1", Sealed("kc", b"S" * 30), "dcr", {"issuer": "https://x", "n": 1}, NOW
-    )
+        app, "client-1", Sealed("kc", b"S" * 30), "dcr", {"issuer": "https://x", "n": 1}, NOW,
+        redirect_uris=uris, issuer="https://x",
+    )  # fmt: skip
     async with SqlUnitOfWork(app_engine) as uow:
         assert await uow.oauth_clients.get(app) is None
         await uow.oauth_clients.upsert(rec)
         await uow.commit()
     async with SqlUnitOfWork(app_engine) as uow:
         assert await uow.oauth_clients.get(app) == rec
-        await uow.oauth_clients.upsert(
-            OAuthClientRecord(app, "client-2", None, "dcr", {"issuer": "https://y"}, NOW)
+        assert await uow.oauth_clients.get_by_id(app, "client-1") == rec
+        assert await uow.oauth_clients.get_by_id(app, "nope") is None
+        # a second client becomes the current one; the first is kept (grants made under it still need it)
+        second = OAuthClientRecord(
+            app, "client-2", None, "manual", {}, NOW + timedelta(minutes=1), issuer="https://x"
         )
-        got = await uow.oauth_clients.get(app)
-        assert got is not None and got.client_id == "client-2" and got.client_secret is None
-        assert [
-            c.app_id
+        await uow.oauth_clients.upsert(second)
+        cur = await uow.oauth_clients.get(app)
+        assert cur is not None and cur.client_id == "client-2" and cur.client_secret is None
+        old = await uow.oauth_clients.get_by_id(app, "client-1")
+        assert (
+            old is not None and old.client_secret == rec.client_secret and old.is_current is False
+        )
+        assert [c.client_id for c in await uow.oauth_clients.list_for_app(app)] == [
+            "client-1",
+            "client-2",
+        ]
+        # switching back, and marking one broken
+        await uow.oauth_clients.set_current(app, "client-1")
+        assert (await uow.oauth_clients.get(app)).client_id == "client-1"  # type: ignore[union-attr]
+        await uow.oauth_clients.mark_broken(app, "client-1", NOW + timedelta(hours=1))
+        broken = await uow.oauth_clients.get_by_id(app, "client-1")
+        assert broken is not None and broken.broken_at == NOW + timedelta(hours=1)
+        seen = [
+            c.client_id
             for page in [p async for p in uow.oauth_clients.iter_by_key("kc", 5)]
             for c in page
-        ] == []
+        ]
+        assert seen == ["client-1"]  # the sealed secret is still under key kc
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:  # two current clients for one app are impossible
+        with pytest.raises(DBAPIError):
+            async with uow._conn.begin_nested():  # type: ignore[union-attr]
+                import sqlalchemy as sa
+
+                from connector.adapters.db import tables
+
+                await uow._conn.execute(  # type: ignore[union-attr]
+                    sa.update(tables.oauth_clients)
+                    .where(tables.oauth_clients.c.client_id == "client-2")
+                    .values(is_current=True)
+                )
+
+
+async def test_connection_grants_and_refresh_candidates(app_engine: AsyncEngine) -> None:
+    user = uuid4()
+    soon, idle, fresh, nrt = uuid4(), uuid4(), uuid4(), uuid4()
+    async with SqlUnitOfWork(app_engine) as uow:
+        for cid, app, used in (
+            (soon, "a1x", NOW),
+            (idle, "a2x", None),
+            (fresh, "a3x", NOW),
+            (nrt, "a4x", NOW),
+        ):
+            await uow.connections.insert(conn_rec(user, app, id=cid, last_used_at=used, oauth_client_id="cl-1",
+                                                  first_authorized_at=NOW - timedelta(days=30)))  # fmt: skip
+        await uow.credentials.upsert(
+            creds(soon, "k1").__class__(
+                soon,
+                Sealed("k1", b"A" * 40),
+                Sealed("k1", b"R" * 40),
+                NOW + timedelta(minutes=5),
+                NOW,
+            )
+        )
+        await uow.credentials.upsert(
+            creds(idle, "k1").__class__(
+                idle,
+                Sealed("k1", b"A" * 40),
+                Sealed("k1", b"R" * 40),
+                NOW + timedelta(hours=7),
+                NOW - timedelta(days=22),
+            )
+        )
+        await uow.credentials.upsert(
+            creds(fresh, "k1").__class__(
+                fresh,
+                Sealed("k1", b"A" * 40),
+                Sealed("k1", b"R" * 40),
+                NOW + timedelta(hours=7),
+                NOW,
+            )
+        )
+        await uow.credentials.upsert(
+            creds(nrt, "k1").__class__(
+                nrt,
+                Sealed("k1", b"A" * 40),
+                None,
+                NOW + timedelta(minutes=5),
+                NOW - timedelta(days=60),
+            )
+        )
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        got = await uow.connections.get(soon)
+        assert (
+            got is not None
+            and got.oauth_client_id == "cl-1"
+            and got.first_authorized_at == NOW - timedelta(days=30)
+        )
+        await uow.connections.update_grant(soon, "cl-2", NOW)
+        regranted = await uow.connections.get(soon)
+        assert regranted is not None and (
+            regranted.oauth_client_id,
+            regranted.first_authorized_at,
+        ) == ("cl-2", NOW)
+        found = await uow.connections.refresh_candidates(
+            used_since=NOW - timedelta(days=7), expiring_before=NOW + timedelta(minutes=10),
+            idle_before=NOW - timedelta(days=21), limit=10,
+        )  # fmt: skip
+        mine = [c.id for c in found if c.user_id == user]
+        assert mine == [
+            idle,
+            soon,
+        ]  # oldest refresh first; fresh (not expiring) and no-refresh-token are left out
+        capped = await uow.connections.refresh_candidates(
+            used_since=NOW - timedelta(days=7), expiring_before=NOW + timedelta(minutes=10),
+            idle_before=NOW - timedelta(days=21), limit=1,
+        )  # fmt: skip
+        assert len(capped) == 1
 
 
 async def test_connection_events(app_engine: AsyncEngine) -> None:

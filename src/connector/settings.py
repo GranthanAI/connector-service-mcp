@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     # The redirect_uri sent to every app. Empty means {PUBLIC_BASE_URL}/api/v1/connectors/oauth/callback (the gateway).
     # In dev, until the gateway route exists: http://127.0.0.1:8011/connectors/v1/oauth/callback
     OAUTH_CALLBACK_URL: str = ""
+    # Extra redirect URIs registered with a dynamically registered client (comma-separated), e.g. the gateway callback
+    # as well as the direct one in dev, so one registration serves both.
+    OAUTH_EXTRA_REDIRECT_URIS: str = ""
     OUTBOUND_TIMEOUT_S: float = 10.0
 
     # --- Apps ---
@@ -104,6 +107,12 @@ class Settings(BaseSettings):
             self.OAUTH_CALLBACK_URL.strip()
             or f"{self.PUBLIC_BASE_URL.rstrip('/')}/api/v1/connectors/oauth/callback"
         )
+
+    @property
+    def registration_redirect_uris(self) -> tuple[str, ...]:
+        """Every redirect URI a new client is registered with: the callback first, then the extras (no duplicates)."""
+        extras = [u.strip() for u in self.OAUTH_EXTRA_REDIRECT_URIS.split(",") if u.strip()]
+        return tuple(dict.fromkeys([self.oauth_callback_url, *extras]))
 
     @property
     def disabled_apps(self) -> frozenset[str]:

@@ -122,7 +122,7 @@ async def test_check_constraints(migrator_engine: AsyncEngine) -> None:
                 sa.insert(tables.oauth_clients).values(
                     app_id="x",
                     client_id="c",
-                    source="manual",
+                    source="bogus",
                     auth_server_meta={},
                     registered_at=NOW,
                 )

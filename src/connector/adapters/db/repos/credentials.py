@@ -1,6 +1,7 @@
 """credentials and oauth_clients tables: sealed blobs only, plaintext never reaches this layer."""
 
 from collections.abc import AsyncIterator
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -77,6 +78,10 @@ def _client(row: Any) -> OAuthClientRecord:
         source=row.source,
         auth_server_meta=row.auth_server_meta,
         registered_at=row.registered_at,
+        redirect_uris=tuple(row.redirect_uris or ()),
+        issuer=row.issuer,
+        is_current=row.is_current,
+        broken_at=row.broken_at,
     )
 
 
@@ -85,12 +90,38 @@ class SqlOAuthClientRepo:
         self._c = conn
 
     async def get(self, app_id: str) -> OAuthClientRecord | None:
-        row = (
-            await self._c.execute(sa.select(oauth_clients).where(oauth_clients.c.app_id == app_id))
-        ).first()
+        """The app's current client."""
+        q = sa.select(oauth_clients).where(
+            oauth_clients.c.app_id == app_id, oauth_clients.c.is_current.is_(True)
+        )
+        row = (await self._c.execute(q)).first()
         return _client(row) if row else None
 
+    async def get_by_id(self, app_id: str, client_id: str) -> OAuthClientRecord | None:
+        q = sa.select(oauth_clients).where(
+            oauth_clients.c.app_id == app_id, oauth_clients.c.client_id == client_id
+        )
+        row = (await self._c.execute(q)).first()
+        return _client(row) if row else None
+
+    async def list_for_app(self, app_id: str) -> list[OAuthClientRecord]:
+        q = (
+            sa.select(oauth_clients)
+            .where(oauth_clients.c.app_id == app_id)
+            .order_by(oauth_clients.c.registered_at)
+        )
+        return [_client(r) for r in (await self._c.execute(q)).all()]
+
     async def upsert(self, rec: OAuthClientRecord) -> None:
+        """Insert or update one client. A current client replaces the app's previous current one (only one per app)."""
+        if rec.is_current:
+            await self._c.execute(
+                sa.update(oauth_clients)
+                .where(
+                    oauth_clients.c.app_id == rec.app_id, oauth_clients.c.client_id != rec.client_id
+                )
+                .values(is_current=False)
+            )
         values = {
             "app_id": rec.app_id,
             "client_id": rec.client_id,
@@ -99,20 +130,47 @@ class SqlOAuthClientRepo:
             "source": rec.source,
             "auth_server_meta": dict(rec.auth_server_meta),
             "registered_at": rec.registered_at,
+            "redirect_uris": list(rec.redirect_uris),
+            "issuer": rec.issuer,
+            "is_current": rec.is_current,
+            "broken_at": rec.broken_at,
         }
         stmt = pg_insert(oauth_clients).values(**values)
-        update = {k: v for k, v in values.items() if k != "app_id"}
-        await self._c.execute(stmt.on_conflict_do_update(index_elements=["app_id"], set_=update))
+        update = {k: v for k, v in values.items() if k not in ("app_id", "client_id")}
+        await self._c.execute(
+            stmt.on_conflict_do_update(index_elements=["app_id", "client_id"], set_=update)
+        )
+
+    async def set_current(self, app_id: str, client_id: str) -> None:
+        await self._c.execute(
+            sa.update(oauth_clients)
+            .where(oauth_clients.c.app_id == app_id)
+            .values(is_current=False)
+        )
+        await self._c.execute(
+            sa.update(oauth_clients)
+            .where(oauth_clients.c.app_id == app_id, oauth_clients.c.client_id == client_id)
+            .values(is_current=True)
+        )
+
+    async def mark_broken(self, app_id: str, client_id: str, at: datetime) -> None:
+        await self._c.execute(
+            sa.update(oauth_clients)
+            .where(oauth_clients.c.app_id == app_id, oauth_clients.c.client_id == client_id)
+            .values(broken_at=at)
+        )
 
     async def iter_by_key(self, key_id: str, batch: int) -> AsyncIterator[list[OAuthClientRecord]]:
-        last: str | None = None
+        last: tuple[str, str] | None = None
         while True:
             q = sa.select(oauth_clients).where(oauth_clients.c.key_id == key_id)
             if last is not None:
-                q = q.where(oauth_clients.c.app_id > last)
-            q = q.order_by(oauth_clients.c.app_id).limit(batch)
+                q = q.where(
+                    sa.tuple_(oauth_clients.c.app_id, oauth_clients.c.client_id) > sa.tuple_(*last)
+                )
+            q = q.order_by(oauth_clients.c.app_id, oauth_clients.c.client_id).limit(batch)
             rows = (await self._c.execute(q)).all()
             if not rows:
                 return
             yield [_client(r) for r in rows]
-            last = rows[-1].app_id
+            last = (rows[-1].app_id, rows[-1].client_id)

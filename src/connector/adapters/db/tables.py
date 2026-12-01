@@ -12,12 +12,16 @@ oauth_clients = sa.Table(
     "oauth_clients",
     metadata,
     sa.Column("app_id", sa.Text, primary_key=True),
-    sa.Column("client_id", sa.Text, nullable=False),
+    sa.Column("client_id", sa.Text, primary_key=True),
     sa.Column("client_secret", pg.BYTEA),
     sa.Column("key_id", sa.Text),
     sa.Column("source", sa.Text, nullable=False),
     sa.Column("auth_server_meta", pg.JSONB, nullable=False),
     sa.Column("registered_at", pg.TIMESTAMP(timezone=True), nullable=False),
+    sa.Column("redirect_uris", pg.ARRAY(sa.Text), nullable=False, server_default=sa.text("'{}'")),
+    sa.Column("issuer", sa.Text, nullable=False, server_default=""),
+    sa.Column("is_current", sa.Boolean, nullable=False, server_default=sa.true()),
+    sa.Column("broken_at", pg.TIMESTAMP(timezone=True)),
 )
 
 connections = sa.Table(
@@ -35,6 +39,8 @@ connections = sa.Table(
     sa.Column("last_used_at", pg.TIMESTAMP(timezone=True)),
     sa.Column("needs_reauth_since", pg.TIMESTAMP(timezone=True)),
     sa.Column("revoked_at", pg.TIMESTAMP(timezone=True)),
+    sa.Column("oauth_client_id", sa.Text),
+    sa.Column("first_authorized_at", pg.TIMESTAMP(timezone=True)),
 )
 
 credentials = sa.Table(

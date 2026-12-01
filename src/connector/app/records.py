@@ -38,6 +38,10 @@ class ConnectionRecord:
     last_used_at: datetime | None = None
     needs_reauth_since: datetime | None = None
     revoked_at: datetime | None = None
+    oauth_client_id: str | None = (
+        None  # the client this grant was issued to (None: the current static client)
+    )
+    first_authorized_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +73,10 @@ class OAuthClientRecord:
     source: str
     auth_server_meta: Mapping[str, Any]
     registered_at: datetime
+    redirect_uris: tuple[str, ...] = ()
+    issuer: str = ""
+    is_current: bool = True
+    broken_at: datetime | None = None
 
 
 @dataclass(frozen=True)
