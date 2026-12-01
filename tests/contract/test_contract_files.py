@@ -37,11 +37,14 @@ def test_the_events_contract_covers_every_produced_and_consumed_event() -> None:
     schemas = json.loads((ROOT / "contracts" / "events.schema.json").read_text(encoding="utf-8"))
     assert set(schemas) == {
         "connector.connected", "connector.disconnected", "connector.needs_reauth",
-        "connector.tool.called", "connector.action.decided", "user.deleted",
+        "connector.tool.called", "connector.action.decided", "user.deleted", "connector.dlq",
     }  # fmt: skip
     for name, schema in schemas.items():
         if name == "user.deleted":
             assert schema.get("additionalProperties") is not False  # consumed leniently
+        elif name == "connector.dlq":
+            assert schema["additionalProperties"] is False  # our own parking format: no envelope
+            assert {"original_topic", "payload_b64", "attempts"} <= set(schema["properties"])
         else:
             assert schema["additionalProperties"] is False  # produced strictly
             assert {"event_type", "schema_version", "event_id", "occurred_at", "producer"} <= set(

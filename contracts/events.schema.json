@@ -228,6 +228,69 @@
     "title": "ConnectorDisconnected",
     "type": "object"
   },
+  "connector.dlq": {
+    "additionalProperties": false,
+    "description": "What goes to connector.dlq when a consumed message cannot be processed. The payload is kept (base64) so it\ncan be replayed; the error text is short and never contains payload values.",
+    "properties": {
+      "attempts": {
+        "title": "Attempts",
+        "type": "integer"
+      },
+      "error_message": {
+        "title": "Error Message",
+        "type": "string"
+      },
+      "error_type": {
+        "title": "Error Type",
+        "type": "string"
+      },
+      "failed_at": {
+        "format": "date-time",
+        "title": "Failed At",
+        "type": "string"
+      },
+      "key": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Key"
+      },
+      "offset": {
+        "title": "Offset",
+        "type": "integer"
+      },
+      "original_topic": {
+        "title": "Original Topic",
+        "type": "string"
+      },
+      "partition": {
+        "title": "Partition",
+        "type": "integer"
+      },
+      "payload_b64": {
+        "title": "Payload B64",
+        "type": "string"
+      }
+    },
+    "required": [
+      "original_topic",
+      "partition",
+      "offset",
+      "key",
+      "payload_b64",
+      "error_type",
+      "error_message",
+      "failed_at",
+      "attempts"
+    ],
+    "title": "DlqMessage",
+    "type": "object"
+  },
   "connector.needs_reauth": {
     "additionalProperties": false,
     "properties": {
@@ -409,6 +472,18 @@
   "user.deleted": {
     "description": "auth-service's user.deleted (schema 1.0, key = user id). Read leniently: unknown fields are ignored.",
     "properties": {
+      "correlation_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Correlation Id"
+      },
       "event_id": {
         "title": "Event Id",
         "type": "string"
@@ -434,6 +509,18 @@
         ],
         "default": null,
         "title": "Occurred At"
+      },
+      "producer": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Producer"
       },
       "schema_version": {
         "title": "Schema Version",

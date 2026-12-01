@@ -13,6 +13,7 @@ from connector.adapters.kafka.producer import KafkaProducer
 from connector.app.catalog_service import ListApps
 from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
 from connector.app.connections import Disconnect, ListConnections
+from connector.app.deleted_users import DeletedUsers
 from connector.app.plan_gate import PlanGate
 from connector.app.ports import (
     AuditSink,
@@ -28,6 +29,8 @@ from connector.app.ports import (
     ToolCache,
     UnitOfWork,
 )
+from connector.app.purge import PurgeUser
+from connector.app.rekey import ReencryptOldKeys
 from connector.app.token_service import TokenService
 from connector.app.tool_service import CallTool, ListUserTools, ToolFetcher
 from connector.domain.catalog import AdapterKind, Catalog
@@ -57,6 +60,8 @@ class Container:
     disconnect: Disconnect
     list_tools: ListUserTools
     call_tool: CallTool
+    deleted_users: DeletedUsers
+    purge_user: PurgeUser
     audit: AuditSink
     start_connect: StartConnect
     start_reconnect: StartReconnect
@@ -104,6 +109,7 @@ def build_container(settings: Settings) -> Container:
     from connector.adapters.probes import kafka_probe, postgres_probe, valkey_probe
     from connector.adapters.resilience.guard import ResilienceGuard
     from connector.adapters.valkey.client import make_client
+    from connector.adapters.valkey.deleted_user_cache import ValkeyDeletedUserCache
     from connector.adapters.valkey.keys import KeyBuilder
     from connector.adapters.valkey.limits_cache import ValkeyLimitsCache
     from connector.adapters.valkey.locks import ValkeyLock
@@ -177,6 +183,7 @@ def build_container(settings: Settings) -> Container:
         catalog,
     )
     state_store = ValkeyOAuthStateStore(valkey, keys)
+    deleted_users = DeletedUsers(uow_factory, ValkeyDeletedUserCache(valkey, keys))
     deps = ConnectDeps(
         catalog,
         uow_factory,
@@ -187,20 +194,30 @@ def build_container(settings: Settings) -> Container:
         clock,
         ids,
         PrometheusMetrics(),
+        deleted_users,
     )
     rate_limiter = ValkeyRateLimiter(valkey, keys, buckets)
     concurrency = ValkeyConcurrencyLimiter(valkey)
     fetcher = ToolFetcher(catalog, adapters, token_service, tool_cache, guard)
     list_tools = ListUserTools(
-        fetcher, uow_factory, plan_gate, tool_cache, metrics, settings.MAX_TOOLS_PER_USER
+        fetcher,
+        uow_factory,
+        plan_gate,
+        tool_cache,
+        metrics,
+        settings.MAX_TOOLS_PER_USER,
+        deleted_users,
     )
     call_tool = CallTool(
         fetcher, uow_factory, plan_gate, token_service, adapters, guard, rate_limiter, concurrency, keys.user_calls,
-        audit, metrics, clock, ids,
+        audit, metrics, clock, ids, deleted_users,
         result_max_chars=settings.TOOL_RESULT_MAX_CHARS,
         deadline_s=settings.TOOL_CALL_DEADLINE_S,
         mcp_timeout_s=settings.MCP_CALL_TIMEOUT_S,
     )  # fmt: skip
+
+    disconnect = Disconnect(uow_factory, cipher, ids, clock, tool_cache, catalog)
+    purge_user = PurgeUser(uow_factory, disconnect, deleted_users, tool_cache, clock)
 
     return Container(
         settings=settings,
@@ -216,11 +233,13 @@ def build_container(settings: Settings) -> Container:
         concurrency=concurrency,
         plan_gate=plan_gate,
         producer=producer,
-        list_apps=ListApps(catalog, uow_factory, plan_gate, clients),
-        list_connections=ListConnections(catalog, uow_factory),
-        disconnect=Disconnect(uow_factory, cipher, ids, clock, tool_cache, catalog),
+        list_apps=ListApps(catalog, uow_factory, plan_gate, clients, deleted_users),
+        list_connections=ListConnections(catalog, uow_factory, deleted_users),
+        disconnect=disconnect,
         list_tools=list_tools,
         call_tool=call_tool,
+        deleted_users=deleted_users,
+        purge_user=purge_user,
         audit=audit,
         startups=[audit.start],
         start_connect=StartConnect(
@@ -232,13 +251,23 @@ def build_container(settings: Settings) -> Container:
             account_info=AccountInfoRouter(GitHubAccountInfo(outbound), IdentityAccountInfo()),
             cipher=cipher,
             tool_cache=tool_cache,
+            warm_up=list_tools,  # P6h: a connected user's tool list is ready before the first chat message
         ),
         start_reconnect=StartReconnect(
             deps, rate_limiter=rate_limiter, callback_url=settings.oauth_callback_url
         ),
         token_service=token_service,
         clients=clients,
-        job_deps=JobDeps(catalog, clients, discovery, token_endpoint, token_service),
+        job_deps=JobDeps(
+            catalog,
+            clients,
+            discovery,
+            token_endpoint,
+            token_service,
+            purge_user,
+            ReencryptOldKeys(uow_factory, cipher),
+            settings.AUDIT_RETENTION_MONTHS,
+        ),
         probes={
             "postgres": postgres_probe(engine),
             "valkey": valkey_probe(valkey),

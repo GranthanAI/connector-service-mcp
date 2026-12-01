@@ -103,7 +103,7 @@ connector-service/
 ├── contracts/internal-api.openapi.json  contracts/events.schema.json
 ├── deploy/sql/roles.sql  deploy/compose.snippet.yml
 ├── docs/hld.md  docs/lld.md  docs/runbook.md  docs/alerts.md
-├── migrations/versions/0001_core.py 0002_plumbing.py 0003_tool_calls_partitioned.py 0004_oauth_client_grants.py 0005_pending_actions.py
+├── migrations/versions/0001_core.py 0002_plumbing.py 0003_tool_calls_partitioned.py 0004_oauth_client_grants.py 0005_deleted_users.py 0006_pending_actions.py
 ├── proto/granthan/billing/v1/billing.proto
 ├── reports/
 ├── scripts/gen_proto.py  gen_contracts.py  create_db.py  dev_connect.py  topics.txt
@@ -554,7 +554,7 @@ Envelope: `event_type`, `schema_version: "1.0"`, `event_id` (UUIDv7), `occurred_
 
 **Goal:** paid users can let the assistant change things in their apps, but only after pressing **Allow** on a card showing the exact action.
 
-- **P9a: Migration.** `0005_pending_actions` exactly as LLD 8.1.
+- **P9a: Migration.** `0006_pending_actions` exactly as LLD 8.1.
 - **P9b: Repository and use cases.**
   - `adapters/db/repos/actions.py`.
   - `app/actions.py`: `CreatePendingAction` (called from `CallTool` when `decide_call` returns `CONFIRM`; args sealed, summary from `render_summary`, 10-minute expiry), `ApproveAction` (owner check, `FOR UPDATE`, `pending` and not expired, writes-today check against `conn:writes:{user}:{date}`, runs the **stored** args through the same call path as `CallTool` steps 4–9, seals the result, `done` or `failed`, outbox `connector.action.decided`), `DenyAction`, `GetAction` and `ExpireActions`.

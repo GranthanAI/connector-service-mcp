@@ -52,6 +52,17 @@ class SqlConnectionEventRepo:
             )
         )
 
+    async def strip_labels(self, user_id: UUID) -> None:
+        await self._c.execute(
+            sa.update(connection_events)
+            .where(connection_events.c.user_id == user_id)
+            .values(
+                details=connection_events.c.details.op("-")(sa.literal("account_label")).op("-")(
+                    sa.literal("account_ref")
+                )
+            )
+        )
+
     async def list_for_connection(self, conn_id: UUID, limit: int) -> list[ConnectionEventRecord]:
         q = (
             sa.select(connection_events)
@@ -121,6 +132,16 @@ class SqlOutbox:
 class SqlInbox:
     def __init__(self, conn: AsyncConnection) -> None:
         self._c = conn
+
+    async def seen(self, consumer: str, event_id: str) -> bool:
+        row = (
+            await self._c.execute(
+                sa.select(processed_events.c.event_id).where(
+                    processed_events.c.consumer == consumer, processed_events.c.event_id == event_id
+                )
+            )
+        ).first()
+        return row is not None
 
     async def claim(self, consumer: str, event_id: str) -> bool:
         stmt = (
@@ -211,6 +232,12 @@ class SqlIdempotency:
                 sa.true() if force else idempotency_keys.c.status_code.is_(None),
             )
         )
+
+    async def delete_for_user(self, user_id: UUID) -> int:
+        res = await self._c.execute(
+            sa.delete(idempotency_keys).where(idempotency_keys.c.scope.startswith(f"{user_id}:"))
+        )
+        return int(res.rowcount)
 
     async def delete_older_than(self, cutoff: datetime) -> int:
         res = await self._c.execute(

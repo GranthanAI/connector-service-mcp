@@ -31,6 +31,9 @@ class KeyBuilder:
     def remote_tools(self, conn_id: UUID, catalog_version: str) -> str:
         return self._k("tools", "remote", conn_id, catalog_version)
 
+    def deleted_user(self, user_id: UUID) -> str:
+        return self._k("deleted", user_id)
+
     def limits(self, user_id: UUID) -> str:
         return self._k("limits", user_id)
 

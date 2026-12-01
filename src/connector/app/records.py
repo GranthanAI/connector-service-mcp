@@ -64,6 +64,14 @@ class CredentialRecord:
 
 
 @dataclass(frozen=True)
+class DeletedUserRecord:
+    user_id: UUID
+    event_id: str
+    deleted_at: datetime
+    purged_at: datetime | None = None
+
+
+@dataclass(frozen=True)
 class OAuthClientRecord:
     """A dynamically registered client as stored: the secret is sealed."""
 

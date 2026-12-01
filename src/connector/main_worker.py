@@ -10,6 +10,8 @@ from datetime import timedelta
 
 import structlog
 
+from connector.adapters.kafka.user_consumer import make_user_consumer
+from connector.jobs.gauge import ConnectionGauge
 from connector.jobs.handlers import MAX_ATTEMPTS, load_all
 from connector.jobs.runner import JobRunner
 from connector.jobs.scheduler import Recurring, Scheduler
@@ -40,8 +42,23 @@ async def run() -> int:
     scheduler = Scheduler(
         container.uow_factory,
         container.clock,
-        [Recurring("proactive_refresh", every=timedelta(minutes=5))],
+        [
+            Recurring("proactive_refresh", every=timedelta(minutes=5)),
+            Recurring("partitions", daily_at="02:10 IST"),
+            Recurring("purge_sweep", daily_at="02:30 IST"),
+            Recurring("rekey", daily_at="03:00 IST"),
+            Recurring("idempotency_gc", every=timedelta(hours=1)),
+            Recurring("table_counts", every=timedelta(days=7)),
+        ],
         max_attempts=lambda kind: MAX_ATTEMPTS.get(kind, 10),
+    )
+
+    gauge = ConnectionGauge(container.uow_factory, list(container.catalog.apps))
+    user_consumer = make_user_consumer(
+        container.purge_user,
+        bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS,
+        producer=container.producer,
+        group_id=settings.KAFKA_USER_CONSUMER_GROUP,
     )
 
     stop = asyncio.Event()
@@ -56,6 +73,8 @@ async def run() -> int:
         asyncio.create_task(relay.run(stop), name="outbox-relay"),
         asyncio.create_task(runner.run(stop), name="job-runner"),
         asyncio.create_task(scheduler.run(stop), name="scheduler"),
+        asyncio.create_task(gauge.run(stop), name="connections-gauge"),
+        asyncio.create_task(user_consumer.run(stop), name="user-consumer"),
     ]
     log.info("worker started", components=[t.get_name() for t in tasks])
     await stop.wait()

@@ -80,6 +80,15 @@ processed_events = sa.Table(
     ),
 )
 
+deleted_users = sa.Table(
+    "deleted_users",
+    metadata,
+    sa.Column("user_id", pg.UUID(as_uuid=True), primary_key=True),
+    sa.Column("event_id", sa.Text, nullable=False),
+    sa.Column("deleted_at", pg.TIMESTAMP(timezone=True), nullable=False),
+    sa.Column("purged_at", pg.TIMESTAMP(timezone=True)),
+)
+
 outbox = sa.Table(
     "outbox",
     metadata,

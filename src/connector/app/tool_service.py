@@ -18,6 +18,7 @@ from uuid import UUID
 import structlog
 
 from connector.app.convert import domain_connection
+from connector.app.deleted_users import DeletedUsers
 from connector.app.plan_gate import PlanGate
 from connector.app.ports import (
     AppGuard,
@@ -133,7 +134,9 @@ class ListUserTools:
         tool_cache: ToolCache,
         metrics: Metrics,
         max_tools: int,
+        deleted_users: DeletedUsers,
     ) -> None:
+        self._deleted_users = deleted_users
         self._fetcher = fetcher
         self._catalog = fetcher.catalog
         self._uow_factory = uow_factory
@@ -145,6 +148,8 @@ class ListUserTools:
 
     async def __call__(self, user_id: UUID) -> ToolsView:
         started = time.monotonic()
+        if await self._deleted_users.is_deleted(user_id):
+            return ToolsView(self._catalog.version, [])
         cached = await self._cache.get_user_tools(user_id)
         if cached is not None:
             self._metrics.tools_list("hit", time.monotonic() - started)
@@ -254,6 +259,7 @@ class CallTool:
         metrics: Metrics,
         clock: Clock,
         ids: IdGenerator,
+        deleted_users: DeletedUsers,
         *,
         result_max_chars: int,
         deadline_s: float,
@@ -273,6 +279,7 @@ class CallTool:
         self._metrics = metrics
         self._clock = clock
         self._ids = ids
+        self._deleted_users = deleted_users
         self._result_max = result_max_chars
         self._deadline_s = deadline_s
         self._mcp_timeout_s = mcp_timeout_s
@@ -284,6 +291,7 @@ class CallTool:
         chars: int | None = None
         truncated = False
         try:
+            await self._deleted_users.ensure_active(cmd.user_id)
             app_id, remote = self._catalog.split(cmd.tool)  # ToolNotAllowed for an unknown name
             app = self._catalog.app(app_id)
             spec = app.tools[remote]

@@ -11,6 +11,7 @@ from connector.adapters.ids import SequentialIds
 from connector.app.aad import aad_credentials, aad_job_payload
 from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
 from connector.app.context import RequestContext
+from connector.app.deleted_users import DeletedUsers
 from connector.app.plan_gate import PlanGate
 from connector.app.records import ConnectionRecord, OAuthStatePayload
 from connector.domain.connection import ConnStatus
@@ -31,6 +32,7 @@ from tests.fakes.ports import (
     FakeAccountInfo,
     FakeCipher,
     FakeClients,
+    FakeDeletedUserCache,
     FakeDiscovery,
     FakeEntitlements,
     FakeLimitsCache,
@@ -72,6 +74,7 @@ class World:
         deps = ConnectDeps(
             self.catalog, uow, PlanGate(self.ent, FakeLimitsCache()), FakeClients(configured), FakeDiscovery(),
             self.states, self.clock, SequentialIds(5000), self.metrics,
+            DeletedUsers(uow, FakeDeletedUserCache()),
         )  # type: ignore[arg-type]  # fmt: skip
         self.start = StartConnect(deps, rate_limiter=self.rate, callback_url=CALLBACK)
         self.restart = StartReconnect(deps, rate_limiter=self.rate, callback_url=CALLBACK)

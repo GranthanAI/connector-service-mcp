@@ -15,7 +15,7 @@ from tests.support import infra
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 ALL_TABLES = {
     "oauth_clients", "connections", "credentials", "connection_events", "processed_events",
-    "outbox", "idempotency_keys", "jobs", "tool_calls", "alembic_version",
+    "outbox", "idempotency_keys", "jobs", "tool_calls", "alembic_version", "deleted_users",
 }  # fmt: skip
 
 

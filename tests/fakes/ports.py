@@ -25,6 +25,7 @@ from connector.app.records import (
     ConnectionEventRecord,
     ConnectionRecord,
     CredentialRecord,
+    DeletedUserRecord,
     ExposedTool,
     IdemBegin,
     IdemInProgress,
@@ -70,6 +71,7 @@ class FakeState:
     jobs: dict[int, JobRecord] = field(default_factory=dict)
     job_seq: int = 0
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
+    deleted: dict[UUID, DeletedUserRecord] = field(default_factory=dict)
 
 
 class FakeConnectionRepo:
@@ -230,6 +232,19 @@ class FakeConnectionEventRepo:
     async def insert(self, rec: ConnectionEventRecord) -> None:
         self._s.events.append(rec)
 
+    async def strip_labels(self, user_id: UUID) -> None:
+        self._s.events = [
+            replace(
+                e,
+                details={
+                    k: v for k, v in e.details.items() if k not in ("account_label", "account_ref")
+                },
+            )
+            if e.user_id == user_id
+            else e
+            for e in self._s.events
+        ]
+
     async def list_for_connection(self, conn_id: UUID, limit: int) -> list[ConnectionEventRecord]:
         rows = [e for e in self._s.events if e.connection_id == conn_id]
         return sorted(rows, key=lambda e: (e.at, e.id), reverse=True)[:limit]
@@ -271,6 +286,9 @@ class FakeInbox:
     def __init__(self, s: FakeState) -> None:
         self._s = s
 
+    async def seen(self, consumer: str, event_id: str) -> bool:
+        return (consumer, event_id) in self._s.inbox
+
     async def claim(self, consumer: str, event_id: str) -> bool:
         if (consumer, event_id) in self._s.inbox:
             return False
@@ -281,6 +299,12 @@ class FakeInbox:
 class FakeIdempotency:
     def __init__(self, s: FakeState) -> None:
         self._s = s
+
+    async def delete_for_user(self, user_id: UUID) -> int:
+        doomed = [k for k in self._s.idempotency if k[0].startswith(f"{user_id}:")]
+        for k in doomed:
+            del self._s.idempotency[k]
+        return len(doomed)
 
     async def begin(
         self,
@@ -420,6 +444,71 @@ class FakeToolCalls:
         self._s.tool_calls.extend(rows)
 
 
+class FakeDeletedUsers:
+    def __init__(self, s: FakeState) -> None:
+        self._s = s
+
+    async def tombstone(self, user_id: UUID, event_id: str, at: datetime) -> bool:
+        if user_id in self._s.deleted:
+            return False
+        self._s.deleted[user_id] = DeletedUserRecord(user_id, event_id, at)
+        return True
+
+    async def get(self, user_id: UUID) -> DeletedUserRecord | None:
+        return self._s.deleted.get(user_id)
+
+    async def mark_purged(self, user_id: UUID, at: datetime) -> None:
+        self._s.deleted[user_id] = replace(self._s.deleted[user_id], purged_at=at)
+
+    async def needing_sweep(self, limit: int) -> list[UUID]:
+        out = []
+        for uid, rec in sorted(self._s.deleted.items(), key=lambda kv: (kv[1].deleted_at, kv[0])):
+            live = any(
+                c.user_id == uid and c.status is not ConnStatus.REVOKED
+                for c in self._s.connections.values()
+            )
+            creds = any(
+                self._s.connections[c].user_id == uid
+                for c in self._s.credentials
+                if c in self._s.connections
+            )
+            audit = any(t.user_id == uid for t in self._s.tool_calls)
+            if rec.purged_at is None or live or creds or audit:
+                out.append(uid)
+        return out[:limit]
+
+
+class FakeMaintenance:
+    """Only what the purge needs. The housekeeping scans are covered by the integration tests on Postgres."""
+
+    def __init__(self, s: FakeState) -> None:
+        self._s = s
+
+    async def null_tool_call_user(self, user_id: UUID, limit: int) -> int:
+        n = 0
+        for i, row in enumerate(self._s.tool_calls):
+            if row.user_id == user_id and n < limit:
+                self._s.tool_calls[i] = replace(row, user_id=None)
+                n += 1
+        return n
+
+    def __getattr__(self, name: str) -> Any:
+        raise NotImplementedError(f"FakeMaintenance.{name}: use the Postgres integration tests")
+
+
+class FakeDeletedUserCache:
+    def __init__(self) -> None:
+        self.values: dict[UUID, bool] = {}
+        self.down = False  # like Valkey being unreachable: reads give None, writes are skipped
+
+    async def get(self, user_id: UUID) -> bool | None:
+        return None if self.down else self.values.get(user_id)
+
+    async def put(self, user_id: UUID, deleted: bool) -> None:
+        if not self.down:
+            self.values[user_id] = deleted
+
+
 class FakeUnitOfWork:
     """Works on a copy of the store; the copy replaces the store only on commit()."""
 
@@ -440,6 +529,8 @@ class FakeUnitOfWork:
         self.idempotency = FakeIdempotency(s)
         self.jobs = FakeJobs(s)
         self.tool_calls = FakeToolCalls(s)
+        self.deleted_users = FakeDeletedUsers(s)
+        self.maintenance = FakeMaintenance(s)
         return self
 
     async def commit(self) -> None:

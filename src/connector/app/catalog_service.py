@@ -4,8 +4,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from uuid import UUID
 
+from connector.app.deleted_users import DeletedUsers
 from connector.app.plan_gate import PlanGate
 from connector.app.ports import OAuthClientResolver, UnitOfWork
+from connector.app.records import ConnectionRecord
 from connector.domain.catalog import Catalog, revokes_at_app
 from connector.domain.connection import ConnStatus
 
@@ -37,15 +39,21 @@ class ListApps:
         uow_factory: Callable[[], UnitOfWork],
         plan_gate: PlanGate,
         clients: OAuthClientResolver,
+        deleted_users: DeletedUsers,
     ) -> None:
+        self._deleted_users = deleted_users
         self._clients = clients
         self._catalog = catalog
         self._uow_factory = uow_factory
         self._plan_gate = plan_gate
 
     async def __call__(self, user_id: UUID) -> AppsView:
-        async with self._uow_factory() as uow:
-            live = await uow.connections.list_for_user(user_id, live_only=True)
+        live: list[ConnectionRecord] = []
+        if not await self._deleted_users.is_deleted(
+            user_id
+        ):  # a deleted account sees nothing connected
+            async with self._uow_factory() as uow:
+                live = await uow.connections.list_for_user(user_id, live_only=True)
         limits, known = await self._plan_gate.listing(user_id)
         by_app = {c.app_id: c for c in live}
         apps = []

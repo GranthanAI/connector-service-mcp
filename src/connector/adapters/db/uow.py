@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncTransactio
 
 from connector.adapters.db.repos.connections import SqlConnectionRepo
 from connector.adapters.db.repos.credentials import SqlCredentialRepo, SqlOAuthClientRepo
+from connector.adapters.db.repos.housekeeping import SqlDeletedUsers, SqlMaintenance
 from connector.adapters.db.repos.plumbing import (
     SqlConnectionEventRepo,
     SqlIdempotency,
@@ -42,7 +43,7 @@ class SqlUnitOfWork:
 
     @property
     def actions(self) -> ActionRepo:
-        raise NotImplementedError("pending actions arrive in Phase 9 (migration 0004)")
+        raise NotImplementedError("pending actions arrive in Phase 9 (migration 0006)")
 
     async def __aenter__(self) -> Self:
         conn = await self._engine.connect()
@@ -58,6 +59,8 @@ class SqlUnitOfWork:
         self.idempotency = SqlIdempotency(conn)
         self.jobs = SqlJobs(conn)
         self.tool_calls = SqlToolCalls(conn)
+        self.deleted_users = SqlDeletedUsers(conn)
+        self.maintenance = SqlMaintenance(conn)
         return self
 
     async def commit(self) -> None:

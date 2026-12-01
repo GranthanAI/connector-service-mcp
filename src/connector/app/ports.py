@@ -16,6 +16,7 @@ from connector.app.records import (
     ConnectionEventRecord,
     ConnectionRecord,
     CredentialRecord,
+    DeletedUserRecord,
     ExposedTool,
     IdemBegin,
     JobRecord,
@@ -118,6 +119,10 @@ class ConnectionEventRepo(Protocol):
         self, conn_id: UUID, limit: int
     ) -> list[ConnectionEventRecord]: ...
 
+    async def strip_labels(self, user_id: UUID) -> None:
+        """Remove any account label or reference from the user's connection events (right to erasure)."""
+        ...
+
 
 class ToolCallRepo(Protocol):
     async def insert_many(self, rows: Sequence[ToolCallRecord]) -> None:
@@ -126,7 +131,7 @@ class ToolCallRepo(Protocol):
 
 
 class ActionRepo(Protocol):
-    """Phase 9 (table `pending_actions`, migration 0004). Declared now so the UnitOfWork shape is final."""
+    """Phase 9 (table `pending_actions`, migration 0006). Declared now so the UnitOfWork shape is final."""
 
     async def insert(self, rec: ActionRecord) -> None: ...
     async def get(self, action_id: UUID, *, for_update: bool = False) -> ActionRecord | None: ...
@@ -143,7 +148,50 @@ class OutboxRepo(Protocol):
     async def mark_published(self, ids: Sequence[int], at: datetime) -> None: ...
 
 
+class DeletedUserRepo(Protocol):
+    async def tombstone(self, user_id: UUID, event_id: str, at: datetime) -> bool:
+        """Record that the account was deleted. True when new; an existing row keeps its first event and time."""
+        ...
+
+    async def get(self, user_id: UUID) -> DeletedUserRecord | None: ...
+    async def mark_purged(self, user_id: UUID, at: datetime) -> None: ...
+    async def needing_sweep(self, limit: int) -> list[UUID]:
+        """Tombstoned users that still have a live connection, credentials, audit rows with their id, or no purged_at."""
+        ...
+
+
+class Maintenance(Protocol):
+    """The worker's housekeeping queries (partitions, anonymising, idempotency GC, re-encryption scans, counts)."""
+
+    async def null_tool_call_user(self, user_id: UUID, limit: int) -> int: ...
+    async def ensure_partitions(self, months_ahead: int) -> int: ...
+    async def drop_partitions(self, months: int, now: datetime) -> list[str]: ...
+    async def delete_expired_idempotency(
+        self, now: datetime, *, default_ttl_s: int, short_suffixes: Mapping[str, int]
+    ) -> int: ...
+    async def credentials_not_key(
+        self, current: str, after: UUID | None, limit: int
+    ) -> list[CredentialRecord]: ...
+    async def clients_not_key(
+        self, current: str, after: tuple[str, str] | None, limit: int
+    ) -> list[OAuthClientRecord]: ...
+    async def jobs_not_key(self, current: str, after_id: int, limit: int) -> list[JobRecord]: ...
+    async def replace_job_sealed(self, job_id: int, sealed: Sealed) -> None: ...
+    async def idempotency_not_key(
+        self, current: str, after: tuple[str, str] | None, limit: int
+    ) -> list[tuple[str, str, Mapping[str, Any]]]: ...
+    async def replace_idempotency_response(
+        self, scope: str, key: str, response: Mapping[str, Any]
+    ) -> None: ...
+    async def connection_counts(self) -> dict[tuple[str, str], int]: ...
+    async def table_counts(self) -> dict[str, int]: ...
+
+
 class InboxRepo(Protocol):
+    async def seen(self, consumer: str, event_id: str) -> bool:
+        """True when the event was already recorded (read only; `claim` records it)."""
+        ...
+
     async def claim(self, consumer: str, event_id: str) -> bool:
         """True the first time (the event should be handled), False for a replay."""
         ...
@@ -170,6 +218,9 @@ class IdempotencyRepo(Protocol):
         ...
 
     async def delete_older_than(self, cutoff: datetime) -> int: ...
+    async def delete_for_user(self, user_id: UUID) -> int:
+        """Remove every key under the user's scopes (scopes start with `<user_id>:`)."""
+        ...
 
 
 class JobRepo(Protocol):
@@ -223,6 +274,10 @@ class UnitOfWork(Protocol):
     def idempotency(self) -> IdempotencyRepo: ...
     @property
     def jobs(self) -> JobRepo: ...
+    @property
+    def deleted_users(self) -> DeletedUserRepo: ...
+    @property
+    def maintenance(self) -> Maintenance: ...
 
     async def __aenter__(self) -> Self: ...
     async def __aexit__(
@@ -245,6 +300,14 @@ class OAuthStateStore(Protocol):
     async def take(self, digest: str) -> OAuthStatePayload | None:
         """GETDEL: single use."""
         ...
+
+
+class DeletedUserCache(Protocol):
+    async def get(self, user_id: UUID) -> bool | None:
+        """True deleted, False not deleted, None unknown (or the cache is down)."""
+        ...
+
+    async def put(self, user_id: UUID, deleted: bool) -> None: ...
 
 
 class ToolCache(Protocol):

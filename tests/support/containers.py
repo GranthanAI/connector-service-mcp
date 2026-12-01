@@ -26,12 +26,14 @@ from connector.adapters.valkey.keys import KeyBuilder
 from connector.app.catalog_service import ListApps
 from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
 from connector.app.connections import Disconnect, ListConnections
+from connector.app.deleted_users import DeletedUsers
 from connector.app.plan_gate import PlanGate
 from connector.app.ports import (
     AppGuard,
     AuditSink,
     Clock,
     ConcurrencyLimiter,
+    DeletedUserCache,
     DistributedLock,
     EntitlementsPort,
     LimitsCache,
@@ -46,6 +48,8 @@ from connector.app.ports import (
     ToolCache,
     UnitOfWork,
 )
+from connector.app.purge import PurgeUser
+from connector.app.rekey import ReencryptOldKeys
 from connector.app.token_service import TokenService
 from connector.app.tool_service import CallTool, ListUserTools, ToolFetcher
 from connector.domain.catalog import AdapterKind, Catalog
@@ -56,6 +60,7 @@ from tests.fakes.ports import (
     FakeAuditSink,
     FakeCipher,
     FakeConcurrencyLimiter,
+    FakeDeletedUserCache,
     FakeEntitlements,
     FakeLimitsCache,
     FakeLock,
@@ -111,6 +116,7 @@ def make_container(
     token_endpoint: TokenEndpoint | None = None,
     clients: OAuthClientResolver | None = None,
     warm_up: bool = True,
+    deleted_user_cache: DeletedUserCache | None = None,
     discovery: OAuthDiscovery | None = None,
     audit: AuditSink | None = None,
     guard: AppGuard | None = None,
@@ -153,8 +159,18 @@ def make_container(
     token_service = TokenService(
         uow_factory, cipher, lock, keys.refresh_lock, clients, discovery, token_endpoint, clock, ids, metrics, tool_cache, catalog
     )  # fmt: skip
+    deleted_users = DeletedUsers(uow_factory, deleted_user_cache or FakeDeletedUserCache())
     deps = ConnectDeps(
-        catalog, uow_factory, plan_gate, clients, discovery, state_store, clock, ids, metrics
+        catalog,
+        uow_factory,
+        plan_gate,
+        clients,
+        discovery,
+        state_store,
+        clock,
+        ids,
+        metrics,
+        deleted_users,
     )
     audit = audit or FakeAuditSink()
     guard = guard or ResilienceGuard(clock, settings.APP_MAX_CONCURRENCY)
@@ -166,15 +182,23 @@ def make_container(
     concurrency = concurrency or FakeConcurrencyLimiter()
     fetcher = ToolFetcher(catalog, adapters, token_service, tool_cache, guard)
     list_tools = ListUserTools(
-        fetcher, uow_factory, plan_gate, tool_cache, metrics, settings.MAX_TOOLS_PER_USER
+        fetcher,
+        uow_factory,
+        plan_gate,
+        tool_cache,
+        metrics,
+        settings.MAX_TOOLS_PER_USER,
+        deleted_users,
     )
     call_tool = CallTool(
         fetcher, uow_factory, plan_gate, token_service, adapters, guard, rate_limiter, concurrency, keys.user_calls,
-        audit, metrics, clock, ids,
+        audit, metrics, clock, ids, deleted_users,
         result_max_chars=settings.TOOL_RESULT_MAX_CHARS,
         deadline_s=settings.TOOL_CALL_DEADLINE_S,
         mcp_timeout_s=settings.MCP_CALL_TIMEOUT_S,
     )  # fmt: skip
+    disconnect = Disconnect(uow_factory, cipher, ids, clock, tool_cache, catalog)
+    purge_user = PurgeUser(uow_factory, disconnect, deleted_users, tool_cache, clock)
     return Container(
         settings=settings,
         clock=clock,
@@ -191,11 +215,13 @@ def make_container(
         producer=KafkaProducer(
             "127.0.0.1:1"
         ),  # never started: the lazy producer only connects when used
-        list_apps=ListApps(catalog, uow_factory, plan_gate, clients),
-        list_connections=ListConnections(catalog, uow_factory),
-        disconnect=Disconnect(uow_factory, cipher, ids, clock, tool_cache, catalog),
+        list_apps=ListApps(catalog, uow_factory, plan_gate, clients, deleted_users),
+        list_connections=ListConnections(catalog, uow_factory, deleted_users),
+        disconnect=disconnect,
         list_tools=list_tools,
         call_tool=call_tool,
+        deleted_users=deleted_users,
+        purge_user=purge_user,
         audit=audit,
         start_connect=StartConnect(
             deps, rate_limiter=rate_limiter, callback_url=settings.oauth_callback_url
@@ -213,7 +239,16 @@ def make_container(
         ),
         token_service=token_service,
         clients=clients,
-        job_deps=JobDeps(catalog, clients, discovery, token_endpoint, token_service),
+        job_deps=JobDeps(
+            catalog,
+            clients,
+            discovery,
+            token_endpoint,
+            token_service,
+            purge_user,
+            ReencryptOldKeys(uow_factory, cipher),
+            settings.AUDIT_RETENTION_MONTHS,
+        ),
         closers=[outbound.close],
     )
 

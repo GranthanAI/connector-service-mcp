@@ -10,6 +10,7 @@ import structlog
 from connector.app import events
 from connector.app.aad import aad_credentials
 from connector.app.context import RequestContext
+from connector.app.deleted_users import DeletedUsers
 from connector.app.events import DisconnectReason
 from connector.app.ports import Clock, IdGenerator, SecretCipher, ToolCache, UnitOfWork
 from connector.app.records import ConnectionEventRecord, ConnectionRecord, CredentialRecord
@@ -37,12 +38,20 @@ class ConnectionView:
 
 
 class ListConnections:
-    def __init__(self, catalog: Catalog, uow_factory: Callable[[], UnitOfWork]) -> None:
+    def __init__(
+        self,
+        catalog: Catalog,
+        uow_factory: Callable[[], UnitOfWork],
+        deleted_users: DeletedUsers,
+    ) -> None:
+        self._deleted_users = deleted_users
         self._catalog = catalog
         self._uow_factory = uow_factory
 
     async def __call__(self, user_id: UUID) -> list[ConnectionView]:
         """The user's live connections, newest first."""
+        if await self._deleted_users.is_deleted(user_id):
+            return []
         async with self._uow_factory() as uow:
             rows = await uow.connections.list_for_user(user_id, live_only=True)
         rows.sort(key=lambda c: (c.created_at, c.id), reverse=True)
@@ -108,6 +117,8 @@ class Disconnect:
         *,
         reason: DisconnectReason = "user",
         actor: str = "user",
+        event_kind: str = "revoked",
+        strip_account: bool = False,
     ) -> bool:
         """True when a connection was revoked now; False when it was already revoked (a repeated DELETE).
         Raises NotConnected for an unknown id or another user's connection."""
@@ -134,12 +145,14 @@ class Disconnect:
                 # else: no revoke job for an app with no revocation endpoint (revoke_kind: none)
                 await uow.credentials.delete(conn_id)
             await uow.connections.update_status(conn_id, ConnStatus.REVOKED, now)
+            if strip_account:  # a purge keeps no account name, reference or scopes
+                await uow.connections.update_account(conn_id, None, None, None)
             await uow.conn_events.insert(
                 ConnectionEventRecord(
                     id=self._ids.new(),
                     connection_id=conn_id,
                     user_id=user_id,
-                    kind="revoked",
+                    kind=event_kind,
                     at=now,
                     details={"reason": reason, "actor": actor},
                     correlation_id=ctx.correlation_id or None,

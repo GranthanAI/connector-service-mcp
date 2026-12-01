@@ -53,6 +53,13 @@ class NotConnected(ConnectorError):
     http_status = 404
 
 
+class AccountDeleted(ConnectorError):
+    code = (
+        "USER_DELETED"  # the account was deleted; auth-service may still honour an old access token
+    )
+    http_status = 403
+
+
 class NeedsReauth(ConnectorError):
     code = "NEEDS_REAUTH"
     http_status = 409

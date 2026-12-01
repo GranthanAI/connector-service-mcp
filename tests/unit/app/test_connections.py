@@ -12,6 +12,7 @@ from connector.app.aad import aad_credentials, aad_job_payload
 from connector.app.catalog_service import ListApps
 from connector.app.connections import Disconnect, ListConnections
 from connector.app.context import RequestContext
+from connector.app.deleted_users import DeletedUsers
 from connector.app.plan_gate import PlanGate
 from connector.app.records import ConnectionRecord, CredentialRecord, Sealed
 from connector.domain.connection import ConnStatus
@@ -19,6 +20,7 @@ from connector.domain.errors import NotConnected
 from connector.domain.limits import PlanLimits
 from tests.fakes.ports import (
     FakeCipher,
+    FakeDeletedUserCache,
     FakeEntitlements,
     FakeLimitsCache,
     FakeState,
@@ -48,8 +50,11 @@ class World:
             self.uow,
             PlanGate(self.ent, FakeLimitsCache()),
             StaticClientResolver(make_settings()),
+            DeletedUsers(self.uow, FakeDeletedUserCache()),
         )
-        self.list_connections = ListConnections(CATALOG, self.uow)
+        self.list_connections = ListConnections(
+            CATALOG, self.uow, DeletedUsers(self.uow, FakeDeletedUserCache())
+        )
 
     def ctx(self, user: UUID) -> RequestContext:
         return RequestContext(correlation_id="c1", user_id=user)

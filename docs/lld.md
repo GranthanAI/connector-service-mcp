@@ -153,7 +153,8 @@ connector-service/
 │       ├── 0002_plumbing.py
 │       ├── 0003_tool_calls_partitioned.py
 │       ├── 0004_oauth_client_grants.py
-│       └── 0005_pending_actions.py          # phase 9
+│       ├── 0005_deleted_users.py
+│       └── 0006_pending_actions.py          # phase 9
 ├── proto/granthan/billing/v1/billing.proto  # copied from billing-service; `make proto-check` diffs it
 ├── scripts/
 │   ├── topics.txt                 # every topic produced or consumed
@@ -1100,7 +1101,9 @@ Partitions are created three months ahead by the `partitions` job, and partition
 
 **`0004_oauth_client_grants`** (phase 5): `oauth_clients` primary key becomes `(app_id, client_id)` and gains `redirect_uris`, `issuer`, `is_current` (one per app) and `broken_at`; `connections` gains `oauth_client_id` and `first_authorized_at`. A grant is refreshed with the client it was issued to; a changed redirect URI never triggers a silent re-registration.
 
-**`0005_pending_actions`** (phase 9)
+**`0005_deleted_users`** (phase 7): `deleted_users(user_id pk, event_id, deleted_at, purged_at)`, one row per deleted account, kept forever. It lets connect, the OAuth callback, tool list and tool call refuse a user whose access token auth-service still honours, and lets `purge_sweep` clean up what appears after a purge.
+
+**`0006_pending_actions`** (phase 9)
 
 ```sql
 CREATE TYPE action_status AS ENUM ('pending','approved','denied','expired','done','failed');

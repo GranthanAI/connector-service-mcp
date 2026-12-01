@@ -17,6 +17,7 @@ import structlog
 from connector.app import events
 from connector.app.aad import aad_credentials
 from connector.app.context import RequestContext
+from connector.app.deleted_users import DeletedUsers
 from connector.app.plan_gate import PlanGate
 from connector.app.ports import (
     AccountInfo,
@@ -88,6 +89,7 @@ class ConnectDeps:
     clock: Clock
     ids: IdGenerator
     metrics: Metrics
+    deleted_users: DeletedUsers
 
     def usable_app(self, app_id: str) -> AppSpec:
         app = self.catalog.app(app_id)  # AppNotSupported for an unknown app
@@ -108,6 +110,7 @@ class StartConnect:
         user_id = ctx.user_id
         if user_id is None:
             raise AppNotSupported("no user")
+        await self._d.deleted_users.ensure_active(user_id)
         app = self._d.usable_app(app_id)
 
         decision = await self._rate_limiter.take("connect_user", str(user_id))
@@ -148,6 +151,7 @@ class StartReconnect:
         user_id = ctx.user_id
         if user_id is None:
             raise NotConnected("no user")
+        await self._d.deleted_users.ensure_active(user_id)
         async with self._d.uow_factory() as uow:
             conn = await uow.connections.get(conn_id)
         if conn is None or conn.user_id != user_id or conn.status is ConnStatus.REVOKED:
@@ -252,6 +256,7 @@ class CompleteConnect:
         now = self._d.clock.now()
         if now - payload.created_at > timedelta(seconds=STATE_TTL_S):
             raise OAuthStateInvalid("the sign-in took too long")
+        await self._d.deleted_users.ensure_active(payload.user_id)
         if error:
             if error == "access_denied":
                 raise OAuthDenied("the user declined")
