@@ -9,7 +9,7 @@ import pytest
 from connector.adapters.catalog.yaml_loader import load_catalog
 from connector.adapters.ids import SequentialIds
 from connector.app.aad import aad_credentials, aad_job_payload
-from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect
+from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
 from connector.app.context import RequestContext
 from connector.app.plan_gate import PlanGate
 from connector.app.records import ConnectionRecord, OAuthStatePayload
@@ -19,6 +19,7 @@ from connector.domain.errors import (
     AppNotSupported,
     AppUnavailable,
     ConnectorLimit,
+    NotConnected,
     OAuthDenied,
     OAuthExchangeFailed,
     OAuthStateInvalid,
@@ -73,6 +74,7 @@ class World:
             self.states, self.clock, SequentialIds(5000), self.metrics,
         )  # type: ignore[arg-type]  # fmt: skip
         self.start = StartConnect(deps, rate_limiter=self.rate, callback_url=CALLBACK)
+        self.restart = StartReconnect(deps, rate_limiter=self.rate, callback_url=CALLBACK)
         self.complete = CompleteConnect(
             deps,
             token_endpoint=self.tokens,
@@ -264,13 +266,6 @@ async def test_an_expired_state_fails_even_if_the_store_still_has_it() -> None:
     assert w.tokens.exchanges == []
 
 
-async def test_a_reconnect_state_is_refused_until_phase_5() -> None:
-    w, user = World(), uuid4()
-    raw = await w.seed_state(user, connection_id=uuid4())
-    with pytest.raises(AppNotSupported):
-        await w.complete(w.ctx(user), raw, "code", None)
-
-
 async def test_denial_and_other_app_errors() -> None:
     w, user = World(), uuid4()
     with pytest.raises(OAuthDenied):
@@ -336,3 +331,110 @@ async def test_the_state_cannot_be_used_for_another_users_connection() -> None:
     )  # the callback carries no user: the STATE decides
     (conn,) = w.state.connections.values()
     assert conn.user_id == owner and result.connection_id == conn.id
+
+
+# --- reconnect ---
+
+
+async def _needs_reauth(w: World, user: UUID, app: str = "github") -> UUID:
+    await w.add_connection(user, app, ConnStatus.NEEDS_REAUTH)
+    return next(c.id for c in w.state.connections.values() if c.user_id == user and c.app_id == app)
+
+
+async def test_start_reconnect_stores_the_connection_id_in_the_state() -> None:
+    w, user = World(), uuid4()
+    conn = await _needs_reauth(w, user)
+    url = (await w.restart(w.ctx(user), conn, "/settings/connectors/github")).url
+    payload = await w.states.take(OAuthState.digest_of(parse_qs(urlsplit(url).query)["state"][0]))
+    assert payload is not None and payload.connection_id == conn and payload.user_id == user
+    assert ("github", "reconnect_started") in w.metrics.oauth_events
+    assert w.ent.calls == 0  # an existing connection is not counted against the plan again
+
+
+async def test_start_reconnect_refusals() -> None:
+    w, user = World(), uuid4()
+    active = uuid4()
+    async with w.uow() as uow:
+        await uow.connections.insert(
+            ConnectionRecord(active, user, "github", ConnStatus.ACTIVE, "v1", NOW)
+        )
+        await uow.connections.insert(
+            ConnectionRecord(uuid4(), user, "notion", ConnStatus.REVOKED, "v1", NOW, revoked_at=NOW)
+        )
+        await uow.commit()
+    revoked = next(c.id for c in w.state.connections.values() if c.status is ConnStatus.REVOKED)
+    other = await _needs_reauth(w, uuid4())
+    with pytest.raises(AlreadyConnected):
+        await w.restart(w.ctx(user), active)
+    for target in (revoked, other, uuid4()):
+        with pytest.raises(NotConnected):
+            await w.restart(w.ctx(user), target)
+    with pytest.raises(NotConnected):
+        await w.restart(RequestContext(correlation_id="c"), active)
+    w.rate = FakeRateLimiter({"connect_user": 0})
+    w.restart._rate_limiter = w.rate  # type: ignore[assignment]
+    mine = await _needs_reauth(w, uuid4())
+    with pytest.raises(RateLimited):
+        await w.restart(
+            w.ctx(next(c.user_id for c in w.state.connections.values() if c.id == mine)), mine
+        )
+
+
+async def test_complete_reconnect_updates_the_same_row() -> None:
+    w, user = World(), uuid4()
+    conn = await _needs_reauth(w, user)
+    raw = await w.seed_state(user, connection_id=conn, return_to="/settings/connectors/github")
+    w.clock.advance(minutes=1)
+    result = await w.complete(w.ctx(user), raw, "code", None)
+    assert result.connection_id == conn and result.return_to == "/settings/connectors/github"
+    s = w.state
+    row = s.connections[conn]
+    assert (
+        len(s.connections) == 1
+        and row.status is ConnStatus.ACTIVE
+        and row.needs_reauth_since is None
+    )
+    assert row.oauth_client_id == "fake-client-id" and row.first_authorized_at == w.clock.now()
+    assert row.account_label == "octocat" and row.scopes == "read:user,repo"
+    assert (
+        w.cipher.decrypt(s.credentials[conn].access_token, aad_credentials(conn, user, "access"))
+        == b"gho_FAKE_ACCESS"
+    )
+    assert [e.kind for e in s.events] == ["reconnected"]
+    assert len(s.outbox) == 1 and b'"reconnect":true' in s.outbox[0][1].payload
+    assert await w.cache.generation(user) == 1 and s.jobs == {}
+
+
+async def test_complete_reconnect_for_a_connection_that_changed_keeps_nothing_and_queues_the_tokens() -> (
+    None
+):
+    w, user = World(), uuid4()
+    conn = await _needs_reauth(w, user)
+    raw = await w.seed_state(user, connection_id=conn)
+    async with w.uow() as uow:  # disconnected while the browser was at the app
+        await uow.connections.update_status(conn, ConnStatus.REVOKED, NOW)
+        await uow.commit()
+    with pytest.raises(NotConnected):
+        await w.complete(w.ctx(user), raw, "code", None)
+    assert w.state.credentials == {} and len(w.state.jobs) == 1 and w.state.outbox == []
+
+    active_raw = await w.seed_state(user, connection_id=(await _active(w, user)))
+    with pytest.raises(AlreadyConnected):
+        await w.complete(w.ctx(user), active_raw, "code", None)
+
+    stranger_conn = await _needs_reauth(w, uuid4())
+    stolen = await w.seed_state(
+        user, connection_id=stranger_conn
+    )  # a state naming someone else's connection
+    with pytest.raises(NotConnected):
+        await w.complete(w.ctx(user), stolen, "code", None)
+    assert w.state.connections[stranger_conn].status is ConnStatus.NEEDS_REAUTH
+
+
+async def _active(w: World, user: UUID) -> UUID:
+    await w.add_connection(user, "github")
+    return next(
+        c.id
+        for c in w.state.connections.values()
+        if c.user_id == user and c.status is ConnStatus.ACTIVE
+    )

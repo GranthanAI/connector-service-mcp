@@ -1,5 +1,6 @@
 """OAuth start routes: the stored response holds the one-time state, so it is sealed, short-lived and never plain."""
 
+import contextlib
 import json
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -151,10 +152,8 @@ async def test_reconnect_is_sealed_and_short_lived_too_and_other_post_routes_kee
         env.server.refresh_error = "invalid_grant"
         from connector.domain.errors import NeedsReauth
 
-        try:
+        with contextlib.suppress(NeedsReauth):
             await env.container.token_service.get_fresh_token(await env.record(conn))
-        except NeedsReauth:
-            pass
         r = await post(env, user, "re-1", f"/connectors/v1/connections/{conn}/reconnect")
         assert r.status_code == 200
         rows = [x for x in await stored(env, user) if x.key == "re-1"]
