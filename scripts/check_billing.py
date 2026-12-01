@@ -25,7 +25,9 @@ async def main(target: str) -> int:
         return 1
     finally:
         await client.close()
-    print(f"billing answered: connectors={limits.connectors} connector_writes_per_day={limits.connector_writes_per_day}")
+    print(
+        f"billing answered: connectors={limits.connectors} connector_writes_per_day={limits.connector_writes_per_day}"
+    )
     return 0
 
 

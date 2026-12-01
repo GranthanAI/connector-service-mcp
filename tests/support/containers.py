@@ -83,6 +83,7 @@ def make_container(
     concurrency: ConcurrencyLimiter | None = None,
     settings: Settings | None = None,
     oauth_base_url: str | None = None,
+    github_overrides: dict[str, object] | None = None,
 ) -> Container:
     settings = settings or make_settings()
     clock = clock or FrozenClock()
@@ -93,7 +94,7 @@ def make_container(
     if (
         oauth_base_url is not None
     ):  # point GitHub at the fake server (http on 127.0.0.1 is allowed in tests only)
-        catalog = point_github_at(catalog, oauth_base_url)
+        catalog = point_github_at(catalog, oauth_base_url, **(github_overrides or {}))
     plan_gate = PlanGate(entitlements or FakeEntitlements(), limits_cache or FakeLimitsCache())
     state_store = state_store or FakeOAuthStateStore(
         clock if isinstance(clock, FrozenClock) else FrozenClock()
@@ -153,15 +154,16 @@ def fake_container(state: FakeState | None = None, **kw: object) -> Container:
     return make_container(uow_factory=make_uow_factory(state or FakeState()), **kw)  # type: ignore[arg-type]
 
 
-def point_github_at(catalog: Catalog, base_url: str) -> Catalog:
+def point_github_at(catalog: Catalog, base_url: str, **overrides: object) -> Catalog:
     """A catalogue whose GitHub URLs are the fake server's. Built directly (the loader requires https)."""
-    github = replace(
-        catalog.app("github"),
-        authorize_url=f"{base_url}/login/oauth/authorize",
-        token_url=f"{base_url}/login/oauth/access_token",
-        api_base_url=base_url,
-        allowed_hosts=frozenset({"127.0.0.1"}),
-    )
+    values: dict[str, object] = {
+        "authorize_url": f"{base_url}/login/oauth/authorize",
+        "token_url": f"{base_url}/login/oauth/access_token",
+        "api_base_url": base_url,
+        "allowed_hosts": frozenset({"127.0.0.1"}),
+        **overrides,
+    }
+    github = replace(catalog.app("github"), **values)  # type: ignore[arg-type]
     return Catalog.build(
         catalog.version, [github if a.app_id == "github" else a for a in catalog.apps.values()]
     )

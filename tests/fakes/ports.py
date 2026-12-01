@@ -19,7 +19,9 @@ from uuid import UUID
 from connector.adapters.kafka.codec import EventCodec
 from connector.app.events import OutboxEvent
 from connector.app.records import (
+    AccountLabel,
     ActionRecord,
+    AuthServerMeta,
     ConnectionEventRecord,
     ConnectionRecord,
     CredentialRecord,
@@ -31,6 +33,7 @@ from connector.app.records import (
     IdemReplay,
     JobRecord,
     JobStatus,
+    OAuthClient,
     OAuthClientRecord,
     OAuthStatePayload,
     OutboxRecord,
@@ -39,9 +42,16 @@ from connector.app.records import (
     RemoteTool,
     Sealed,
 )
+from connector.domain.catalog import AppSpec
 from connector.domain.connection import ConnStatus
-from connector.domain.errors import AlreadyConnected, BillingUnavailable, DecryptError
+from connector.domain.errors import (
+    AlreadyConnected,
+    AppNotSupported,
+    BillingUnavailable,
+    DecryptError,
+)
 from connector.domain.limits import PlanLimits
+from connector.domain.tokens import TokenSet
 from tests.support.clock import FrozenClock
 
 
@@ -538,3 +548,82 @@ class FakeEntitlements:
         if self.down:
             raise BillingUnavailable("billing is down")
         return self.limits
+
+
+class FakeClients:
+    def __init__(self, configured: bool = True) -> None:
+        self.configured = configured
+
+    def is_configured(self, app: AppSpec) -> bool:
+        return self.configured
+
+    async def client_for(self, app: AppSpec) -> OAuthClient:
+        if not self.configured:
+            raise AppNotSupported("this app is not configured")
+        return OAuthClient(app.app_id, "fake-client-id", "fake-client-secret")
+
+
+class FakeDiscovery:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def discover(self, app: AppSpec) -> AuthServerMeta:
+        self.calls += 1
+        return AuthServerMeta(
+            issuer="https://auth.example",
+            authorization_endpoint=app.authorize_url or "https://auth.example/authorize",
+            token_endpoint=app.token_url or "https://auth.example/token",
+        )
+
+
+class FakeTokenEndpoint:
+    """exchange() returns `tokens` (or raises `fail`); records what it was called with; revoke() is recorded."""
+
+    def __init__(self) -> None:
+        self.tokens = TokenSet("gho_FAKE_ACCESS", None, None, "read:user,repo")
+        self.fail: Exception | None = None
+        self.exchanges: list[dict[str, str]] = []
+        self.revoked: list[str] = []
+        self.revoke_fail: Exception | None = None
+
+    async def exchange(
+        self, app: AppSpec, client: OAuthClient, meta: AuthServerMeta, code: str, verifier: str
+    ) -> TokenSet:
+        self.exchanges.append({"app": app.app_id, "code": code, "verifier": verifier})
+        if self.fail is not None:
+            raise self.fail
+        return self.tokens
+
+    async def refresh(
+        self, app: AppSpec, client: OAuthClient, meta: AuthServerMeta, refresh_token: str
+    ) -> TokenSet:
+        raise NotImplementedError
+
+    async def revoke(
+        self, app: AppSpec, client: OAuthClient, meta: AuthServerMeta, token: TokenSet
+    ) -> None:
+        if self.revoke_fail is not None:
+            raise self.revoke_fail
+        self.revoked.append(token.access_token)
+
+
+class FakeAccountInfo:
+    def __init__(self) -> None:
+        self.result = AccountLabel("octocat", "583231")
+
+    async def label(self, app: AppSpec, token: TokenSet) -> AccountLabel:
+        return self.result
+
+
+class FakeMetrics:
+    def __init__(self) -> None:
+        self.oauth_events: list[tuple[str, str]] = []
+
+    def tool_call(self, app: str, tool: str, status: str, seconds: float) -> None:
+        pass
+
+    def oauth(self, app: str, result: str) -> None:
+        self.oauth_events.append((app, result))
+
+    def refresh(self, app: str, result: str) -> None:
+        pass

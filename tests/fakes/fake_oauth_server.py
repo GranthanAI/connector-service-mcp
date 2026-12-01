@@ -66,7 +66,8 @@ class FakeOAuthServer:
         redirect = q["redirect_uri"]
         if self.deny:
             return RedirectResponse(
-                f"{redirect}?{urlencode({'error': 'access_denied', 'state': q.get('state', '')})}"
+                f"{redirect}?{urlencode({'error': 'access_denied', 'state': q.get('state', '')})}",
+                status_code=302,
             )
         code = "code_" + secrets.token_hex(8)
         self.codes[code] = {
@@ -77,7 +78,7 @@ class FakeOAuthServer:
             "state": q.get("state", ""),
         }
         return RedirectResponse(
-            f"{redirect}?{urlencode({'code': code, 'state': q.get('state', '')})}"
+            f"{redirect}?{urlencode({'code': code, 'state': q.get('state', '')})}", status_code=302
         )
 
     async def access_token(self, request: Request) -> Response:
