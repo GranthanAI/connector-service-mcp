@@ -32,24 +32,29 @@ from connector.app.ports import (
     UnitOfWork,
 )
 from connector.app.records import (
+    AccountLabel,
+    AuthServerMeta,
     ConnectionEventRecord,
     ConnectionRecord,
     CredentialRecord,
+    OAuthClient,
     OAuthStatePayload,
 )
 from connector.app.revoke_queue import queue_revoke
 from connector.domain.catalog import AppSpec, AuthKind, Catalog
-from connector.domain.connection import ConnStatus
+from connector.domain.connection import Connection, ConnEvent, ConnStatus
 from connector.domain.errors import (
     AlreadyConnected,
     AppNotSupported,
     ConnectorError,
     ConnectorLimit,
+    NotConnected,
     OAuthDenied,
     OAuthExchangeFailed,
     OAuthStateInvalid,
     RateLimited,
 )
+from connector.domain.ids import ConnectionId, UserId
 from connector.domain.limits import can_connect
 from connector.domain.oauth import DEFAULT_RETURN_TO, OAuthState, PkcePair, safe_return_to
 from connector.domain.tokens import TokenSet
@@ -120,31 +125,84 @@ class StartConnect:
         meta = await self._d.discovery.discover(app)
         client = await self._d.clients.client_for(app)
 
-        pkce, state = PkcePair.new(), OAuthState.new()
-        payload = OAuthStatePayload(
-            user_id=user_id,
-            app_id=app_id,
-            verifier=pkce.verifier,
-            return_to=safe_return_to(return_to) if return_to else None,
-            connection_id=None,
-            created_at=self._d.clock.now(),
+        url = await _authorize_url(
+            self._d, app, meta, client, user_id, return_to, None, self._callback_url
         )
-        await self._d.state_store.put(state.digest, payload, STATE_TTL_S)
+        return AuthorizeUrl(url)
 
-        params = {
-            "response_type": "code",
-            "client_id": client.client_id,
-            "redirect_uri": self._callback_url,
-            "state": state.raw,
-            "code_challenge": pkce.challenge,
-            "code_challenge_method": "S256",
-        }
-        if app.scopes:
-            params["scope"] = " ".join(app.scopes)
-        if app.auth is AuthKind.OAUTH_DISCOVERY and app.mcp_url:
+
+class StartReconnect:
+    """Sign in again for a connection in `needs_reauth`: the state carries the connection id, so the callback updates
+    the same row. Someone else's connection is NotConnected; one that is already active is AlreadyConnected."""
+
+    def __init__(self, deps: ConnectDeps, *, rate_limiter: RateLimiter, callback_url: str) -> None:
+        self._d = deps
+        self._rate_limiter = rate_limiter
+        self._callback_url = callback_url
+
+    async def __call__(
+        self, ctx: RequestContext, conn_id: UUID, return_to: str | None = None
+    ) -> AuthorizeUrl:
+        user_id = ctx.user_id
+        if user_id is None:
+            raise NotConnected("no user")
+        async with self._d.uow_factory() as uow:
+            conn = await uow.connections.get(conn_id)
+        if conn is None or conn.user_id != user_id or conn.status is ConnStatus.REVOKED:
+            raise NotConnected("connection not found")
+        if conn.status is ConnStatus.ACTIVE:
+            raise AlreadyConnected("this connection is active; it does not need to be reconnected")
+        app = self._d.usable_app(conn.app_id)
+        decision = await self._rate_limiter.take("connect_user", str(user_id))
+        if not decision.allowed:
+            raise RateLimited("too many connect attempts", retry_after=decision.retry_after_s)
+        meta = await self._d.discovery.discover(app)
+        client = await self._d.clients.client_for(app)
+        url = await _authorize_url(
+            self._d, app, meta, client, user_id, return_to, conn_id, self._callback_url
+        )
+        return AuthorizeUrl(url)
+
+
+async def _authorize_url(
+    d: ConnectDeps,
+    app: AppSpec,
+    meta: AuthServerMeta,
+    client: OAuthClient,
+    user_id: UUID,
+    return_to: str | None,
+    connection_id: UUID | None,
+    callback_url: str,
+) -> str:
+    """Store the one-time state and build the app's authorize URL (PKCE S256)."""
+    pkce, state = PkcePair.new(), OAuthState.new()
+    payload = OAuthStatePayload(
+        user_id=user_id,
+        app_id=app.app_id,
+        verifier=pkce.verifier,
+        return_to=safe_return_to(return_to) if return_to else None,
+        connection_id=connection_id,
+        created_at=d.clock.now(),
+    )
+    await d.state_store.put(state.digest, payload, STATE_TTL_S)
+    params = {
+        "response_type": "code",
+        "client_id": client.client_id,
+        "redirect_uri": callback_url,
+        "state": state.raw,
+        "code_challenge": pkce.challenge,
+        "code_challenge_method": "S256",
+    }
+    if app.auth is AuthKind.OAUTH_DISCOVERY:
+        if meta.scopes_supported:  # a scope only when the server lists some
+            params["scope"] = " ".join(meta.scopes_supported)
+        if app.send_resource and app.mcp_url:
             params["resource"] = app.mcp_url
-        self._d.metrics.oauth(app_id, "started")
-        return AuthorizeUrl(f"{meta.authorization_endpoint}?{urlencode(params)}")
+    elif app.scopes:
+        params["scope"] = " ".join(app.scopes)
+    params.update(app.authorize_extra_params)
+    d.metrics.oauth(app.app_id, "reconnect_started" if connection_id else "started")
+    return f"{meta.authorization_endpoint}?{urlencode(params)}"
 
 
 class CompleteConnect:
@@ -190,8 +248,6 @@ class CompleteConnect:
         now = self._d.clock.now()
         if now - payload.created_at > timedelta(seconds=STATE_TTL_S):
             raise OAuthStateInvalid("the sign-in took too long")
-        if payload.connection_id is not None:
-            raise AppNotSupported("reconnecting arrives in a later release")  # Phase 5
         if error:
             if error == "access_denied":
                 raise OAuthDenied("the user declined")
@@ -209,8 +265,10 @@ class CompleteConnect:
         tokens = await self._token_endpoint.exchange(app, client, meta, code, payload.verifier)
         label = await self._account_info.label(app, tokens)
 
-        conn_id = self._d.ids.new()
         correlation = ctx.correlation_id or None
+        if payload.connection_id is not None:
+            return await self._reconnect(payload, app, client, tokens, label, now, correlation)
+        conn_id = self._d.ids.new()
         refusal: ConnectorError | None = None
         async with self._d.uow_factory() as uow:
             live = await uow.connections.list_for_user(user_id, live_only=True)
@@ -229,6 +287,8 @@ class CompleteConnect:
                     account_label=label.label,
                     account_ref=label.ref,
                     scopes=tokens.scope or " ".join(app.scopes) or None,
+                    oauth_client_id=client.client_id,
+                    first_authorized_at=now,
                 )
                 try:
                     await uow.connections.insert(rec)  # the partial unique index is the last guard
@@ -256,6 +316,85 @@ class CompleteConnect:
         # TODO(P6h): warm the tool list here with a fire-and-forget list_tools call (errors only logged).
         self._d.metrics.oauth(app.app_id, "connected")
         return ConnectResult(app.app_id, payload.return_to or DEFAULT_RETURN_TO, conn_id)
+
+    async def _reconnect(
+        self,
+        payload: OAuthStatePayload,
+        app: AppSpec,
+        client: OAuthClient,
+        tokens: TokenSet,
+        label: AccountLabel,
+        now: datetime,
+        correlation: str | None,
+    ) -> ConnectResult:
+        """The same connection row comes back to active with new credentials and the current client."""
+        assert payload.connection_id is not None
+        user_id, conn_id = payload.user_id, payload.connection_id
+        refusal: ConnectorError | None = None
+        async with self._d.uow_factory() as uow:
+            rec = await uow.connections.get(conn_id, for_update=True)
+            if rec is None or rec.user_id != user_id or rec.status is ConnStatus.REVOKED:
+                refusal = NotConnected("connection not found")
+            elif rec.status is ConnStatus.ACTIVE:
+                refusal = AlreadyConnected("this connection is already active")
+            if refusal is not None:  # the tokens we were issued will not be kept
+                await queue_revoke(
+                    uow,
+                    self._cipher,
+                    now,
+                    ref_id=self._d.ids.new(),
+                    user_id=user_id,
+                    app_id=app.app_id,
+                    tokens=tokens,
+                )
+                await uow.commit()
+            else:
+                assert rec is not None
+                _domain(rec).transition(ConnEvent.REAUTH_OK, now)  # NEEDS_REAUTH -> ACTIVE
+                await uow.credentials.upsert(self._seal(conn_id, user_id, tokens, now))
+                await uow.connections.update_status(conn_id, ConnStatus.ACTIVE, now)
+                await uow.connections.update_account(
+                    conn_id, label.label or rec.account_label, label.ref or rec.account_ref,
+                    tokens.scope or " ".join(app.scopes) or rec.scopes,
+                )  # fmt: skip
+                await uow.connections.update_grant(conn_id, client.client_id, now)
+                await uow.conn_events.insert(
+                    ConnectionEventRecord(
+                        id=self._d.ids.new(), connection_id=conn_id, user_id=user_id, kind="reconnected",
+                        at=now, details={"app_id": app.app_id}, correlation_id=correlation,
+                    )
+                )  # fmt: skip
+                await uow.outbox.enqueue(
+                    events.connected(
+                        event_id=self._d.ids.new(), now=now, correlation_id=correlation, user_id=user_id,
+                        app_id=app.app_id, connection_id=conn_id, reconnect=True,
+                    )
+                )  # fmt: skip
+                await uow.commit()
+        if refusal is not None:
+            raise refusal
+        await self._tool_cache.bump_user_generation(user_id)
+        self._d.metrics.oauth(app.app_id, "reconnected")
+        return ConnectResult(app.app_id, payload.return_to or DEFAULT_RETURN_TO, conn_id)
+
+    def _seal(
+        self, conn_id: UUID, user_id: UUID, tokens: TokenSet, now: datetime
+    ) -> CredentialRecord:
+        return CredentialRecord(
+            connection_id=conn_id,
+            access_token=self._cipher.encrypt(
+                tokens.access_token.encode(), aad_credentials(conn_id, user_id, "access")
+            ),
+            refresh_token=(
+                self._cipher.encrypt(
+                    tokens.refresh_token.encode(), aad_credentials(conn_id, user_id, "refresh")
+                )
+                if tokens.refresh_token
+                else None
+            ),
+            expires_at=tokens.expires_at,
+            updated_at=now,
+        )
 
     async def _store(
         self,
@@ -306,3 +445,16 @@ class CompleteConnect:
                 reconnect=False,
             )
         )
+
+
+def _domain(rec: ConnectionRecord) -> Connection:
+    return Connection(
+        id=ConnectionId(rec.id),
+        user_id=UserId(rec.user_id),
+        app_id=rec.app_id,
+        status=rec.status,
+        created_at=rec.created_at,
+        needs_reauth_since=rec.needs_reauth_since,
+        revoked_at=rec.revoked_at,
+        last_used_at=rec.last_used_at,
+    )

@@ -608,6 +608,7 @@ class FakeEntitlements:
 class FakeClients:
     def __init__(self, configured: bool = True) -> None:
         self.configured = configured
+        self.gone: set[str] = set()  # client ids that are no longer usable
 
     def is_configured(self, app: AppSpec) -> bool:
         return self.configured
@@ -616,6 +617,11 @@ class FakeClients:
         if not self.configured:
             raise AppNotSupported("this app is not configured")
         return OAuthClient(app.app_id, "fake-client-id", "fake-client-secret")
+
+    async def client_by_id(self, app: AppSpec, client_id: str | None) -> OAuthClient | None:
+        if not self.configured or client_id in self.gone:
+            return None
+        return OAuthClient(app.app_id, client_id or "fake-client-id", "fake-client-secret")
 
 
 class FakeDiscovery:
@@ -673,6 +679,8 @@ class FakeAccountInfo:
 class FakeMetrics:
     def __init__(self) -> None:
         self.oauth_events: list[tuple[str, str]] = []
+        self.refresh_events: list[tuple[str, str]] = []
+        self.broken: list[str] = []
 
     def tool_call(self, app: str, tool: str, status: str, seconds: float) -> None:
         pass
@@ -681,4 +689,7 @@ class FakeMetrics:
         self.oauth_events.append((app, result))
 
     def refresh(self, app: str, result: str) -> None:
-        pass
+        self.refresh_events.append((app, result))
+
+    def client_broken(self, app: str) -> None:
+        self.broken.append(app)

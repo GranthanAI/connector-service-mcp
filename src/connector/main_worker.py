@@ -6,12 +6,13 @@ closes the container. The API process does not start any of these.
 
 import asyncio
 import signal
+from datetime import timedelta
 
 import structlog
 
 from connector.jobs.handlers import MAX_ATTEMPTS, load_all
 from connector.jobs.runner import JobRunner
-from connector.jobs.scheduler import Scheduler
+from connector.jobs.scheduler import Recurring, Scheduler
 from connector.observability import configure_logging, init_sentry
 from connector.settings import get_settings
 from connector.wiring import build_container
@@ -39,7 +40,7 @@ async def run() -> int:
     scheduler = Scheduler(
         container.uow_factory,
         container.clock,
-        [],
+        [Recurring("proactive_refresh", every=timedelta(minutes=5))],
         max_attempts=lambda kind: MAX_ATTEMPTS.get(kind, 10),
     )
 

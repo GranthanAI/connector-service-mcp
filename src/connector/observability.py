@@ -114,3 +114,9 @@ VALKEY_ERRORS = Counter(
     "Valkey calls that failed; limits fail open and caches are skipped (alert on a sustained rate)",
     ["component"],
 )
+
+OAUTH_CLIENT_BROKEN = Counter(
+    "connector_oauth_client_broken_total",
+    "OAuth clients an app no longer accepts (invalid_client); every grant made under one needs a new sign-in",
+    ["app"],
+)

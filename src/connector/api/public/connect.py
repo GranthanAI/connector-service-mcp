@@ -1,4 +1,5 @@
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Body, Response
 
@@ -23,4 +24,18 @@ async def connect(
     """Start signing in to an app. The browser is sent to `authorize_url`; the app calls back later."""
     response.headers["Cache-Control"] = "no-store"
     result = await container.start_connect(ctx, app_id, body.return_to if body else None)
+    return ConnectOut(authorize_url=result.url)
+
+
+@router.post("/connections/{connection_id}/reconnect", response_model=ConnectOut)
+async def reconnect(
+    connection_id: UUID,
+    container: ContainerDep,
+    ctx: UserContext,
+    response: Response,
+    body: Annotated[ConnectIn | None, Body()] = None,
+) -> ConnectOut:
+    """Sign in again for a connection that needs it. The same connection comes back to `active`."""
+    response.headers["Cache-Control"] = "no-store"
+    result = await container.start_reconnect(ctx, connection_id, body.return_to if body else None)
     return ConnectOut(authorize_url=result.url)

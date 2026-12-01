@@ -1,6 +1,12 @@
 """Metrics port over the Prometheus metrics defined in observability.py."""
 
-from connector.observability import OAUTH_TOTAL, REFRESH_TOTAL, TOOL_CALL_SECONDS, TOOL_CALLS
+from connector.observability import (
+    OAUTH_CLIENT_BROKEN,
+    OAUTH_TOTAL,
+    REFRESH_TOTAL,
+    TOOL_CALL_SECONDS,
+    TOOL_CALLS,
+)
 
 
 class PrometheusMetrics:
@@ -13,3 +19,6 @@ class PrometheusMetrics:
 
     def refresh(self, app: str, result: str) -> None:
         REFRESH_TOTAL.labels(app, result).inc()
+
+    def client_broken(self, app: str) -> None:
+        OAUTH_CLIENT_BROKEN.labels(app).inc()

@@ -16,6 +16,7 @@ from connector.app.ports import (
     UnitOfWork,
 )
 from connector.app.records import JobRecord
+from connector.app.token_service import TokenService
 from connector.domain.catalog import Catalog
 
 
@@ -27,6 +28,7 @@ class JobDeps:
     clients: OAuthClientResolver
     discovery: OAuthDiscovery
     token_endpoint: TokenEndpoint
+    token_service: TokenService | None = None
 
 
 @dataclass(frozen=True)
@@ -42,7 +44,7 @@ Handler = Callable[[JobContext], Awaitable[None]]
 HANDLERS: dict[str, Handler] = {}
 
 # Retries per kind: (max_attempts). The first try is attempt 1.
-MAX_ATTEMPTS: dict[str, int] = {"revoke": 6, "heartbeat": 3}
+MAX_ATTEMPTS: dict[str, int] = {"revoke": 6, "heartbeat": 3, "proactive_refresh": 1}
 
 
 def job_handler(kind: str) -> Callable[[Handler], Handler]:
@@ -63,6 +65,6 @@ async def heartbeat(ctx: JobContext) -> None:
 
 def load_all() -> dict[str, Handler]:
     """Import every handler module so the decorators run; returns the registry."""
-    from connector.jobs.handlers import revoke  # noqa: F401
+    from connector.jobs.handlers import proactive_refresh, revoke  # noqa: F401
 
     return HANDLERS

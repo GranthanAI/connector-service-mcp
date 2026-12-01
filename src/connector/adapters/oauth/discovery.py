@@ -1,19 +1,50 @@
-"""OAuthDiscovery. For `oauth_static` apps it just returns the catalogue's URLs, after checking that they are
-inside the app's allowed hosts (before any request is made). Discovery apps (Notion) arrive in Phase 5."""
+"""OAuthDiscovery.
+
+`oauth_static` apps (GitHub): the catalogue's URLs, checked against the app's allowed hosts before any request.
+
+`oauth_discovery` apps (Notion), in this order (LLD 6.4, RFC 9728 and RFC 8414):
+  1. call the MCP URL without a token; a 401 whose WWW-Authenticate names `resource_metadata` gives the URL;
+  2. else the path-inserted well-known URL: https://host/.well-known/oauth-protected-resource/<mcp path>;
+  3. else the same document at the host root: https://host/.well-known/oauth-protected-resource.
+The first `authorization_servers` entry is the issuer; its metadata is read from
+<issuer origin>/.well-known/oauth-authorization-server, falling back to /.well-known/openid-configuration.
+Every URL (including the ones the server hands back) must pass the allowed-hosts check BEFORE a request is made to
+it, so a hostile metadata document can never make us call a host outside the catalogue. Results are cached for 1 h.
+"""
+
+from typing import Any
+from urllib.parse import urlsplit
+
+import structlog
 
 from connector.adapters.http.outbound import OutboundHttp
+from connector.app.ports import OAuthMetaCache
 from connector.app.records import AuthServerMeta
 from connector.domain.catalog import AppSpec, AuthKind
-from connector.domain.errors import AppMisconfigured
+from connector.domain.errors import AppMisconfigured, AppUnavailable, CallTimeout
+from connector.domain.oauth import parse_www_authenticate
+
+log = structlog.get_logger("connector.discovery")
+WELL_KNOWN_RESOURCE = "/.well-known/oauth-protected-resource"
+WELL_KNOWN_AS = ("/.well-known/oauth-authorization-server", "/.well-known/openid-configuration")
 
 
-class CatalogDiscovery:
-    def __init__(self, outbound: OutboundHttp) -> None:
+class OAuthMetadataDiscovery:
+    def __init__(self, outbound: OutboundHttp, cache: OAuthMetaCache | None = None) -> None:
         self._outbound = outbound
+        self._cache = cache
 
     async def discover(self, app: AppSpec) -> AuthServerMeta:
-        if app.auth is not AuthKind.OAUTH_STATIC:
-            raise NotImplementedError("discovery for oauth_discovery apps arrives in Phase 5")
+        if app.auth is AuthKind.OAUTH_STATIC:
+            return self._static(app)
+        if self._cache is not None and (cached := await self._cache.get(app.app_id)) is not None:
+            return cached
+        meta = await self._discover(app)
+        if self._cache is not None:
+            await self._cache.put(app.app_id, meta)
+        return meta
+
+    def _static(self, app: AppSpec) -> AuthServerMeta:
         if not app.authorize_url or not app.token_url:
             raise AppMisconfigured("the catalogue has no authorize or token URL for this app")
         self._outbound.check(app, app.authorize_url)
@@ -22,4 +53,91 @@ class CatalogDiscovery:
             issuer=app.authorize_url,
             authorization_endpoint=app.authorize_url,
             token_endpoint=app.token_url,
+        )
+
+    async def _json(self, app: AppSpec, url: str) -> dict[str, Any] | None:
+        self._outbound.check(app, url)
+        try:
+            response = await self._outbound.request(
+                app, "GET", url, headers={"Accept": "application/json"}
+            )
+        except (AppUnavailable, CallTimeout):
+            return None
+        if response.status_code != 200:
+            return None
+        try:
+            data = response.json()
+        except ValueError:
+            return None
+        return data if isinstance(data, dict) else None
+
+    async def _discover(self, app: AppSpec) -> AuthServerMeta:
+        if not app.mcp_url:
+            raise AppMisconfigured("the catalogue has no MCP URL for this app")
+        candidates: list[str] = []
+        try:  # 1. a 401 names the metadata document
+            probe = await self._outbound.request(
+                app, "GET", app.mcp_url, headers={"Accept": "application/json, text/event-stream"}
+            )
+            if probe.status_code == 401:
+                named = parse_www_authenticate(probe.headers.get("www-authenticate", "")).get(
+                    "resource_metadata"
+                )
+                if named:
+                    candidates.append(named)
+        except (AppUnavailable, CallTimeout):
+            log.info("discovery_probe_failed", app_id=app.app_id)
+        parts = urlsplit(app.mcp_url)
+        origin, path = f"{parts.scheme}://{parts.netloc}", parts.path.rstrip("/")
+        if path:  # 2. path-inserted
+            candidates.append(f"{origin}{WELL_KNOWN_RESOURCE}{path}")
+        candidates.append(f"{origin}{WELL_KNOWN_RESOURCE}")  # 3. host root
+        resource: dict[str, Any] | None = None
+        for url in dict.fromkeys(candidates):
+            resource = await self._json(app, url)
+            if (
+                resource
+                and isinstance(resource.get("authorization_servers"), list)
+                and resource["authorization_servers"]
+            ):
+                break
+            resource = None
+        if resource is None:
+            raise AppMisconfigured("no OAuth protected-resource metadata found for this app")
+        issuer = str(resource["authorization_servers"][0])
+        self._outbound.check(app, issuer)
+        iss = urlsplit(issuer)
+        iss_origin = f"{iss.scheme}://{iss.netloc}"
+        meta: dict[str, Any] | None = None
+        for suffix in WELL_KNOWN_AS:
+            meta = await self._json(app, f"{iss_origin}{suffix}")
+            if meta:
+                break
+        if meta is None:
+            raise AppMisconfigured("no OAuth authorization-server metadata found for this app")
+        return self._parse(app, issuer, meta)
+
+    def _parse(self, app: AppSpec, issuer: str, meta: dict[str, Any]) -> AuthServerMeta:
+        authorize, token = meta.get("authorization_endpoint"), meta.get("token_endpoint")
+        if not isinstance(authorize, str) or not isinstance(token, str):
+            raise AppMisconfigured(
+                "the authorization server did not publish authorize and token endpoints"
+            )
+        methods = meta.get("code_challenge_methods_supported")
+        if methods is not None and "S256" not in methods:
+            raise AppMisconfigured("the authorization server does not support PKCE S256")
+        optional: dict[str, str | None] = {}
+        for name in ("registration_endpoint", "revocation_endpoint"):
+            value = meta.get(name)
+            optional[name] = value if isinstance(value, str) and value else None
+        for url in (authorize, token, *[u for u in optional.values() if u]):
+            self._outbound.check(app, url)
+        scopes = meta.get("scopes_supported")
+        return AuthServerMeta(
+            issuer=str(meta.get("issuer") or issuer),
+            authorization_endpoint=authorize,
+            token_endpoint=token,
+            registration_endpoint=optional["registration_endpoint"],
+            revocation_endpoint=optional["revocation_endpoint"],
+            scopes_supported=tuple(str(s) for s in scopes) if isinstance(scopes, list) else (),
         )

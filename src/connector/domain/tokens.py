@@ -1,6 +1,7 @@
 """Token sets (LLD 4.3). The repr never shows a token."""
 
-from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 DEFAULT_SKEW = timedelta(minutes=2)
@@ -12,6 +13,8 @@ class TokenSet:
     refresh_token: str | None
     expires_at: datetime | None  # None = does not expire (GitHub OAuth app)
     scope: str | None
+    # Account fields the app returned with the token (Notion: workspace_id, workspace_name). Never stored with the tokens.
+    identity: Mapping[str, str] = field(default_factory=dict, compare=False)
 
     def __repr__(self) -> str:
         return "TokenSet(***)"

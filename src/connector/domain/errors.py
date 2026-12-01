@@ -216,3 +216,17 @@ HIDDEN_FROM_CALLERS: tuple[type[ConnectorError], ...] = (
     CatalogError,
     ToolSchemaTooLarge,
 )
+
+
+class RefreshRejected(ConnectorError):
+    """The app refused a refresh token for good (`invalid_grant`): the user has to sign in again. Never retried."""
+
+    code = "REFRESH_REJECTED"
+    http_status = 409
+
+
+class ClientRejected(ConnectorError):
+    """The app does not recognise our OAuth client (`invalid_client`): the registration is unusable."""
+
+    code = "CLIENT_REJECTED"
+    http_status = 502

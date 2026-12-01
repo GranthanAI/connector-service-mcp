@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from connector.adapters.clock import SystemClock
 from connector.adapters.kafka.producer import KafkaProducer
 from connector.app.catalog_service import ListApps
-from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect
+from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
 from connector.app.connections import Disconnect, ListConnections
 from connector.app.plan_gate import PlanGate
 from connector.app.ports import (
@@ -19,6 +19,7 @@ from connector.app.ports import (
     ConcurrencyLimiter,
     DistributedLock,
     IdGenerator,
+    OAuthClientResolver,
     OAuthStateStore,
     Probe,
     RateLimiter,
@@ -26,6 +27,7 @@ from connector.app.ports import (
     ToolCache,
     UnitOfWork,
 )
+from connector.app.token_service import TokenService
 from connector.domain.catalog import Catalog
 from connector.jobs.handlers import JobDeps
 from connector.settings import Settings
@@ -52,6 +54,9 @@ class Container:
     list_connections: ListConnections
     disconnect: Disconnect
     start_connect: StartConnect
+    start_reconnect: StartReconnect
+    token_service: TokenService
+    clients: OAuthClientResolver
     complete_connect: CompleteConnect
     job_deps: JobDeps
     probes: Mapping[str, Probe] = field(default_factory=dict)
@@ -71,15 +76,21 @@ def build_container(settings: Settings) -> Container:
     from connector.adapters.http.outbound import OutboundHttp
     from connector.adapters.ids import Uuid7Generator
     from connector.adapters.metrics import PrometheusMetrics
-    from connector.adapters.oauth.account_info import GitHubAccountInfo
+    from connector.adapters.oauth.account_info import (
+        AccountInfoRouter,
+        GitHubAccountInfo,
+        IdentityAccountInfo,
+    )
     from connector.adapters.oauth.client_store import StaticClientResolver
-    from connector.adapters.oauth.discovery import CatalogDiscovery
-    from connector.adapters.oauth.token_client import StaticTokenClient
+    from connector.adapters.oauth.discovery import OAuthMetadataDiscovery
+    from connector.adapters.oauth.registration import ClientResolver
+    from connector.adapters.oauth.token_client import TokenClient
     from connector.adapters.probes import kafka_probe, postgres_probe, valkey_probe
     from connector.adapters.valkey.client import make_client
     from connector.adapters.valkey.keys import KeyBuilder
     from connector.adapters.valkey.limits_cache import ValkeyLimitsCache
     from connector.adapters.valkey.locks import ValkeyLock
+    from connector.adapters.valkey.meta_cache import ValkeyOAuthMetaCache
     from connector.adapters.valkey.oauth_state import ValkeyOAuthStateStore
     from connector.adapters.valkey.rate_limit import (
         ValkeyConcurrencyLimiter,
@@ -111,9 +122,35 @@ def build_container(settings: Settings) -> Container:
         return SqlUnitOfWork(engine)
 
     outbound = OutboundHttp(settings.OUTBOUND_TIMEOUT_S)
-    clients = StaticClientResolver(settings)
-    discovery = CatalogDiscovery(outbound)
-    token_endpoint = StaticTokenClient(outbound, clock, settings.oauth_callback_url)
+    lock = ValkeyLock(valkey)
+    discovery = OAuthMetadataDiscovery(outbound, ValkeyOAuthMetaCache(valkey, keys))
+    clients = ClientResolver(
+        settings,
+        StaticClientResolver(settings),
+        discovery,
+        outbound,
+        uow_factory,
+        cipher,
+        lock,
+        keys.dcr_lock,
+        clock,
+    )
+    token_endpoint = TokenClient(outbound, clock, settings.oauth_callback_url)
+    metrics = PrometheusMetrics()
+    token_service = TokenService(
+        uow_factory,
+        cipher,
+        lock,
+        keys.refresh_lock,
+        clients,
+        discovery,
+        token_endpoint,
+        clock,
+        ids,
+        metrics,
+        tool_cache,
+        catalog,
+    )
     state_store = ValkeyOAuthStateStore(valkey, keys)
     deps = ConnectDeps(
         catalog,
@@ -137,7 +174,7 @@ def build_container(settings: Settings) -> Container:
         uow_factory=uow_factory,
         state_store=state_store,
         tool_cache=tool_cache,
-        lock=ValkeyLock(valkey),
+        lock=lock,
         rate_limiter=rate_limiter,
         concurrency=ValkeyConcurrencyLimiter(valkey),
         plan_gate=plan_gate,
@@ -151,11 +188,16 @@ def build_container(settings: Settings) -> Container:
         complete_connect=CompleteConnect(
             deps,
             token_endpoint=token_endpoint,
-            account_info=GitHubAccountInfo(outbound),
+            account_info=AccountInfoRouter(GitHubAccountInfo(outbound), IdentityAccountInfo()),
             cipher=cipher,
             tool_cache=tool_cache,
         ),
-        job_deps=JobDeps(catalog, clients, discovery, token_endpoint),
+        start_reconnect=StartReconnect(
+            deps, rate_limiter=rate_limiter, callback_url=settings.oauth_callback_url
+        ),
+        token_service=token_service,
+        clients=clients,
+        job_deps=JobDeps(catalog, clients, discovery, token_endpoint, token_service),
         probes={
             "postgres": postgres_probe(engine),
             "valkey": valkey_probe(valkey),

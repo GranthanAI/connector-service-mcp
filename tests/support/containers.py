@@ -10,12 +10,18 @@ from connector.adapters.http.outbound import OutboundHttp
 from connector.adapters.ids import Uuid7Generator
 from connector.adapters.kafka.producer import KafkaProducer
 from connector.adapters.metrics import PrometheusMetrics
-from connector.adapters.oauth.account_info import GitHubAccountInfo
+from connector.adapters.oauth.account_info import (
+    AccountInfoRouter,
+    GitHubAccountInfo,
+    IdentityAccountInfo,
+)
 from connector.adapters.oauth.client_store import StaticClientResolver
-from connector.adapters.oauth.discovery import CatalogDiscovery
-from connector.adapters.oauth.token_client import StaticTokenClient
+from connector.adapters.oauth.discovery import OAuthMetadataDiscovery
+from connector.adapters.oauth.registration import ClientResolver
+from connector.adapters.oauth.token_client import TokenClient
+from connector.adapters.valkey.keys import KeyBuilder
 from connector.app.catalog_service import ListApps
-from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect
+from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
 from connector.app.connections import Disconnect, ListConnections
 from connector.app.plan_gate import PlanGate
 from connector.app.ports import (
@@ -24,12 +30,15 @@ from connector.app.ports import (
     DistributedLock,
     EntitlementsPort,
     LimitsCache,
+    Metrics,
+    OAuthMetaCache,
     OAuthStateStore,
     RateLimiter,
     SecretCipher,
     ToolCache,
     UnitOfWork,
 )
+from connector.app.token_service import TokenService
 from connector.domain.catalog import Catalog
 from connector.jobs.handlers import JobDeps
 from connector.settings import Settings
@@ -84,6 +93,10 @@ def make_container(
     settings: Settings | None = None,
     oauth_base_url: str | None = None,
     github_overrides: dict[str, object] | None = None,
+    notion_base_url: str | None = None,
+    notion_overrides: dict[str, object] | None = None,
+    meta_cache: OAuthMetaCache | None = None,
+    metrics: Metrics | None = None,
 ) -> Container:
     settings = settings or make_settings()
     clock = clock or FrozenClock()
@@ -95,25 +108,35 @@ def make_container(
         oauth_base_url is not None
     ):  # point GitHub at the fake server (http on 127.0.0.1 is allowed in tests only)
         catalog = point_github_at(catalog, oauth_base_url, **(github_overrides or {}))
+    if notion_base_url is not None:  # point Notion at the fake server too
+        catalog = point_notion_at(catalog, notion_base_url, **(notion_overrides or {}))
     plan_gate = PlanGate(entitlements or FakeEntitlements(), limits_cache or FakeLimitsCache())
     state_store = state_store or FakeOAuthStateStore(
         clock if isinstance(clock, FrozenClock) else FrozenClock()
     )
     rate_limiter = rate_limiter or FakeRateLimiter()
+    lock = lock or FakeLock()
     outbound = OutboundHttp(5.0, allow_loopback_http=True)
-    clients = StaticClientResolver(settings)
-    discovery = CatalogDiscovery(outbound)
-    token_endpoint = StaticTokenClient(outbound, clock, settings.oauth_callback_url)
-    deps = ConnectDeps(
-        catalog,
-        uow_factory,
-        plan_gate,
-        clients,
+    discovery = OAuthMetadataDiscovery(outbound, meta_cache)
+    keys = KeyBuilder()
+    clients = ClientResolver(
+        settings,
+        StaticClientResolver(settings),
         discovery,
-        state_store,
+        outbound,
+        uow_factory,
+        cipher,
+        lock,
+        keys.dcr_lock,
         clock,
-        ids,
-        PrometheusMetrics(),
+    )
+    token_endpoint = TokenClient(outbound, clock, settings.oauth_callback_url)
+    metrics = metrics or PrometheusMetrics()
+    token_service = TokenService(
+        uow_factory, cipher, lock, keys.refresh_lock, clients, discovery, token_endpoint, clock, ids, metrics, tool_cache, catalog
+    )  # fmt: skip
+    deps = ConnectDeps(
+        catalog, uow_factory, plan_gate, clients, discovery, state_store, clock, ids, metrics
     )
     return Container(
         settings=settings,
@@ -124,7 +147,7 @@ def make_container(
         uow_factory=uow_factory,
         state_store=state_store,
         tool_cache=tool_cache,
-        lock=lock or FakeLock(),
+        lock=lock,
         rate_limiter=rate_limiter,
         concurrency=concurrency or FakeConcurrencyLimiter(),
         plan_gate=plan_gate,
@@ -137,14 +160,19 @@ def make_container(
         start_connect=StartConnect(
             deps, rate_limiter=rate_limiter, callback_url=settings.oauth_callback_url
         ),
+        start_reconnect=StartReconnect(
+            deps, rate_limiter=rate_limiter, callback_url=settings.oauth_callback_url
+        ),
         complete_connect=CompleteConnect(
             deps,
             token_endpoint=token_endpoint,
-            account_info=GitHubAccountInfo(outbound),
+            account_info=AccountInfoRouter(GitHubAccountInfo(outbound), IdentityAccountInfo()),
             cipher=cipher,
             tool_cache=tool_cache,
         ),
-        job_deps=JobDeps(catalog, clients, discovery, token_endpoint),
+        token_service=token_service,
+        clients=clients,
+        job_deps=JobDeps(catalog, clients, discovery, token_endpoint, token_service),
         closers=[outbound.close],
     )
 
@@ -166,4 +194,17 @@ def point_github_at(catalog: Catalog, base_url: str, **overrides: object) -> Cat
     github = replace(catalog.app("github"), **values)  # type: ignore[arg-type]
     return Catalog.build(
         catalog.version, [github if a.app_id == "github" else a for a in catalog.apps.values()]
+    )
+
+
+def point_notion_at(catalog: Catalog, base_url: str, **overrides: object) -> Catalog:
+    """A catalogue whose Notion MCP URL is the fake server's (http on 127.0.0.1 is allowed in tests only)."""
+    values: dict[str, object] = {
+        "mcp_url": f"{base_url}/mcp",
+        "allowed_hosts": frozenset({"127.0.0.1"}),
+        **overrides,
+    }
+    notion = replace(catalog.app("notion"), **values)  # type: ignore[arg-type]
+    return Catalog.build(
+        catalog.version, [notion if a.app_id == "notion" else a for a in catalog.apps.values()]
     )

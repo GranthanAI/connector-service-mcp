@@ -1,12 +1,16 @@
-"""AccountInfo: the label shown for a connection ("octocat"). GitHub: GET {api}/user -> login, id.
+"""AccountInfo: the label shown for a connection.
 
-A failure here never fails the connect: the connection works without a label, so the label is simply empty.
+GitHub: GET {api}/user -> login (label) and id (ref). Other apps (Notion): the identity fields the token response
+carried (`account_label_from` names the field, for example workspace_name; the ref is workspace_id).
+
+A failure never fails the connect: the connection works without a label, so the label is simply empty.
 """
 
 import structlog
 
 from connector.adapters.http.outbound import OutboundHttp
 from connector.adapters.oauth.token_client import GITHUB_HEADERS
+from connector.app.ports import AccountInfo
 from connector.app.records import AccountLabel
 from connector.domain.catalog import AppSpec
 from connector.domain.errors import ConnectorError
@@ -43,3 +47,22 @@ class GitHubAccountInfo:
         return AccountLabel(
             login if isinstance(login, str) else None, str(ref) if ref is not None else None
         )
+
+
+class IdentityAccountInfo:
+    """The label comes from the token response (no extra call)."""
+
+    async def label(self, app: AppSpec, token: TokenSet) -> AccountLabel:
+        field = app.account_label_from or "workspace_name"
+        label = token.identity.get(field) or f"{app.name} workspace"
+        ref = token.identity.get("workspace_id") or token.identity.get("account_id")
+        return AccountLabel(label, ref)
+
+
+class AccountInfoRouter:
+    def __init__(self, github: AccountInfo, default: AccountInfo) -> None:
+        self._github = github
+        self._default = default
+
+    async def label(self, app: AppSpec, token: TokenSet) -> AccountLabel:
+        return await (self._github if app.app_id == "github" else self._default).label(app, token)
