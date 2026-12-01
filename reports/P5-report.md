@@ -30,13 +30,64 @@
 - `TokenSet.identity` (account fields from a token response; not stored with the tokens).
 
 ## Tests (one file at a time on the shared services; fake servers, no notion.com or github.com)
-See the table in the next section (written after the full sweep). New files: `test_idempotency_sealed` 6, `test_connect_notion` 13, `test_refresh_race` 6, `test_needs_reauth` 10, `test_proactive_refresh` 5, `test_oauth_clients` 6, unit `test_token_service` 16, unit `test_connect` 22 (3 new reconnect tests), `test_repos` 21 (new client and grant methods), live `test_notion_live.py` (skipped by default).
+The full sweep (every test file, one at a time) is in the next section. New files: `test_idempotency_sealed` 6, `test_connect_notion` 13, `test_refresh_race` 6, `test_needs_reauth` 10, `test_proactive_refresh` 5, `test_oauth_clients` 6, unit `test_token_service` 16, unit `test_connect` 22 (3 new reconnect tests), `test_repos` 21 (new client and grant methods), live `test_notion_live.py` (skipped by default).
 
 **A real bug the race test found:** the first version detected "someone else already refreshed" by comparing `credentials.updated_at`. With two refreshes in the same instant that is not enough (and the frozen clock made it visible), so 10 concurrent forced callers made 10 refresh calls. The marker is now the sealed access-token blob (a fresh nonce every time). With rotating refresh tokens a second refresh would have used an old token and could have revoked the grant.
 
+## Sweep results (all test files, one at a time; no failures)
+| File | Result |
+| --- | --- |
+| tests/contract/test_contract_files.py | 3 passed |
+| tests/integration/test_auth_middleware.py | 10 passed |
+| tests/integration/test_body_limit.py | 4 passed |
+| tests/integration/test_connect_github.py | 21 passed |
+| tests/integration/test_connect_notion.py | 13 passed |
+| tests/integration/test_disconnect_revoke.py | 7 passed |
+| tests/integration/test_errors.py | 75 passed |
+| tests/integration/test_health.py | 9 passed |
+| tests/integration/test_idempotency.py | 9 passed |
+| tests/integration/test_idempotency_sealed.py | 6 passed |
+| tests/integration/test_jobs_runner.py | 10 passed |
+| tests/integration/test_migrations.py | 8 passed |
+| tests/integration/test_needs_reauth.py | 10 passed |
+| tests/integration/test_oauth_clients.py | 6 passed |
+| tests/integration/test_outbound_http.py | 13 passed |
+| tests/integration/test_outbox_relay.py | 5 passed |
+| tests/integration/test_partitions.py | 4 passed |
+| tests/integration/test_plan_gate.py | 12 passed |
+| tests/integration/test_proactive_refresh.py | 5 passed |
+| tests/integration/test_read_routes.py | 11 passed |
+| tests/integration/test_refresh_race.py | 6 passed |
+| tests/integration/test_repos.py | 20 passed |
+| tests/integration/test_valkey_primitives.py | 13 passed |
+| tests/property/test_domain_properties.py | 5 passed |
+| tests/unit/app/test_connect.py | 22 passed |
+| tests/unit/app/test_connections.py | 7 passed |
+| tests/unit/app/test_fakes_parity.py | 10 passed |
+| tests/unit/app/test_plan_gate_unit.py | 5 passed |
+| tests/unit/app/test_token_service.py | 16 passed |
+| tests/unit/domain/test_actions.py | 28 passed |
+| tests/unit/domain/test_connection.py | 22 passed |
+| tests/unit/domain/test_errors.py | 5 passed |
+| tests/unit/domain/test_limits_policy.py | 10 passed |
+| tests/unit/domain/test_oauth.py | 35 passed |
+| tests/unit/domain/test_results.py | 10 passed |
+| tests/unit/domain/test_schemas.py | 12 passed |
+| tests/unit/domain/test_tokens.py | 6 passed |
+| tests/unit/domain/test_tool_names.py | 10 passed |
+| tests/unit/test_calendar.py | 2 passed |
+| tests/unit/test_catalog_loader.py | 12 passed |
+| tests/unit/test_cipher.py | 6 passed |
+| tests/unit/test_ids.py | 5 passed |
+| tests/unit/test_keys_single_place.py | 1 passed |
+| tests/unit/test_redaction.py | 7 passed |
+| tests/unit/test_settings.py | 34 passed |
+
+Total: 550 tests in 45 files, all passed.
+
 ## Exit check
-1. See the sweep results below; `make lint` clean (ruff, mypy --strict on 114 files, 5 import contracts); `make db-migrate` reaches `0004_oauth_client_grants` on `connector_db`.
-2. No `conn_test_*` databases, Valkey keys or Kafka topics left (checked after the sweep, below).
+1. DONE (sweep above); `make lint` clean (ruff, mypy --strict on 114 files, 5 import contracts); `make db-migrate` reaches `0004_oauth_client_grants` on `connector_db`.
+2. DONE: after the sweep `pg_database LIKE 'conn_test_%'` is empty, no `conn_test_*` keys on Valkey db 15, and 0 `conn_test_*` Kafka topics.
 3. **Waiting for owner (Notion live check).** Steps:
    a. billing answers (Prompt B1 done, `uv run python -m scripts.check_billing` prints `connectors=...`) and the test user is Pro (billing admin override), or disconnect GitHub first (Free = 1 connector).
    b. In `.env`: `OAUTH_CALLBACK_URL=http://127.0.0.1:8011/connectors/v1/oauth/callback` and `OAUTH_EXTRA_REDIRECT_URIS=http://127.0.0.1:8080/api/v1/connectors/oauth/callback`. Then, once: `uv run python -m scripts.oauth_client register --app notion` (prints the client id; both dev callbacks are registered). Start `make dev` and `make worker`. Then `uv run python -m scripts.dev_connect --user <uuid> --app notion`, open the URL and approve in Notion.
