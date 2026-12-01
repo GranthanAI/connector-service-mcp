@@ -482,7 +482,7 @@ Envelope: `event_type`, `schema_version: "1.0"`, `event_id` (UUIDv7), `occurred_
   - 401 twice → `NEEDS_REAUTH` and the status changes;
   - 429 → `APP_RATE_LIMITED` with `retry_after`;
   - slow → `TIMEOUT` inside 12 s;
-  - the 31st call in a minute → `RATE_LIMITED`;
+  - the 11th call in a burst, then 30 per minute → `RATE_LIMITED`;
   - a 4th concurrent call → `RATE_LIMITED`;
   - a long result is cut to the limit with `truncated: true`.
 - `tests/integration/test_breaker.py`: 5 failures open the breaker and the next call fails at once without reaching the fake server; after 30 s (frozen clock) one probe goes through.
