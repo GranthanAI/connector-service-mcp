@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
+from typing import Any
 
 from connector.domain.errors import AppNotSupported, CatalogError, ToolNotAllowed
 from connector.domain.tool_names import ToolNameError, expose_name
@@ -36,7 +37,12 @@ class ToolSpec:
     when_to_use: str = ""
     when_not_to_use: str = ""
     user_description: str = ""  # short plain-language text for the UI
-    summary_template: str | None = None  # required when risk == WRITE
+    summary_template: str | None = (
+        None  # required when risk == WRITE; `{dotted.path.0.field}` of the arguments
+    )
+    # Arguments the service always sets on a write call, merged into the frozen arguments when the action is created, so
+    # the user approves exactly what runs (Notion: allow_async false, so a page create finishes before it answers).
+    forced_args: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -62,6 +68,9 @@ class AppSpec:
     # Static, non-secret request headers for the app's MCP server (names X-MCP-*). A value of "{tools}" becomes the
     # comma-separated remote names of the app's read tools, so the header follows the catalogue.
     mcp_headers: Mapping[str, str] = field(default_factory=dict)
+    # The same for the ONE approved write call (purpose "write"): `{tool}` becomes that write tool's remote name. An app
+    # that has none sends mcp_headers unchanged. GitHub: X-MCP-Readonly false only here, never for listing or reads.
+    mcp_write_headers: Mapping[str, str] = field(default_factory=dict)
     # What the Settings page shows (GET /apps): one short sentence, an icon key the frontend maps to a glyph, and where the
     # user removes the app's access themselves (None: the frontend says it in words).
     description: str = ""
@@ -83,7 +92,7 @@ class AppSpec:
         found: list[str] = []
         if not APP_ID_RE.match(self.app_id):
             found.append(f"app id {self.app_id!r} must match {APP_ID_RE.pattern}")
-        for header in self.mcp_headers:
+        for header in (*self.mcp_headers, *self.mcp_write_headers):
             if not MCP_HEADER.match(header):
                 found.append(
                     f"{self.app_id}: mcp header {header!r} must match {MCP_HEADER.pattern}"
@@ -151,9 +160,18 @@ class Catalog:
 MCP_HEADER = re.compile(r"^X-MCP-[A-Za-z-]+$")
 
 
-def mcp_request_headers(app: AppSpec) -> dict[str, str]:
-    """The app's static MCP headers with `{tools}` replaced by its read tools."""
+def mcp_request_headers(
+    app: AppSpec, purpose: str = "read", tool: str | None = None
+) -> dict[str, str]:
+    """The app's static MCP headers for a session. purpose "read" (listing and every read call): `{tools}` becomes the
+    app's read tools. purpose "write" (only the single approved write call): the write headers, `{tool}` = that tool;
+    an app without write headers sends its normal ones."""
     read = ",".join(t.remote_name for t in app.tools.values() if t.risk is Risk.READ)
+    if purpose == "write" and app.mcp_write_headers:
+        return {
+            name: value.replace("{tool}", tool or "")
+            for name, value in app.mcp_write_headers.items()
+        }
     return {name: value.replace("{tools}", read) for name, value in app.mcp_headers.items()}
 
 

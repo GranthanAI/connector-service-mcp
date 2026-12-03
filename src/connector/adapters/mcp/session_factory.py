@@ -34,7 +34,15 @@ class HttpOutcome:
     status: int | None = None
     retry_after: str | None = None
     requests: int = 0
+    call_sent: bool = False  # the tools/call request itself left (so a write may have happened)
     seen_headers: list[dict[str, str]] = field(default_factory=list)
+
+
+def _is_tool_call(request: httpx2.Request) -> bool:
+    try:
+        return b"tools/call" in request.content
+    except Exception:  # a streamed body that cannot be read twice: assume it is not the call (initialize and list are small)
+        return False
 
 
 class PerCallSessionFactory:
@@ -44,7 +52,13 @@ class PerCallSessionFactory:
 
     @asynccontextmanager
     async def open(
-        self, app: AppSpec, token: str, timeout_s: float, outcome: HttpOutcome
+        self,
+        app: AppSpec,
+        token: str,
+        timeout_s: float,
+        outcome: HttpOutcome,
+        purpose: str = "read",
+        tool: str | None = None,
     ) -> AsyncIterator[Client]:
         """A connected client. `outcome` is filled by the HTTP hooks, and is the caller's so it survives a failed open."""
         if not app.mcp_url:
@@ -56,6 +70,8 @@ class PerCallSessionFactory:
                 app, str(request.url)
             )  # defense in depth: every request, not only the first
             outcome.requests += 1
+            if request.method == "POST" and _is_tool_call(request):
+                outcome.call_sent = True
             if self._record_headers:
                 outcome.seen_headers.append({k.lower(): v for k, v in request.headers.items()})
 
@@ -66,7 +82,7 @@ class PerCallSessionFactory:
 
         headers = {
             "User-Agent": USER_AGENT,
-            **mcp_request_headers(app),
+            **mcp_request_headers(app, purpose, tool),
             "Authorization": f"Bearer {token}",
         }
         http = httpx2.AsyncClient(

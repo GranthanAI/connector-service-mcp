@@ -37,6 +37,7 @@
         "revoke_kind": { "enum": ["github_grant", "rfc7009", "none", null] },
         "send_resource": { "type": "boolean" },
         "mcp_headers": { "type": "object", "propertyNames": { "pattern": "^X-MCP-[A-Za-z-]+$" }, "additionalProperties": { "type": "string", "maxLength": 1000 } },
+        "mcp_write_headers": { "type": "object", "propertyNames": { "pattern": "^X-MCP-[A-Za-z-]+$" }, "additionalProperties": { "type": "string", "maxLength": 1000 } },
         "authorize_extra_params": { "type": "object", "additionalProperties": { "type": "string" } },
         "account_label_from": { "type": "string", "minLength": 1 },
         "tools": {
@@ -62,7 +63,8 @@
         "user_description": { "type": "string", "maxLength": 200 },
         "when_to_use": { "type": "string", "maxLength": 500 },
         "when_not_to_use": { "type": "string", "maxLength": 500 },
-        "summary_template": { "type": "string", "minLength": 1, "maxLength": 300 }
+        "summary_template": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "forced_args": { "type": "object" }
       },
       "if": { "properties": { "risk": { "const": "write" } }, "required": ["risk"] },
       "then": { "required": ["summary_template"] }

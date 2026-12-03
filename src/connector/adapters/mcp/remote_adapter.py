@@ -13,7 +13,7 @@ from connector.adapters.mcp.mapping import map_result, map_tool, translate
 from connector.adapters.mcp.session_factory import HttpOutcome, PerCallSessionFactory
 from connector.app.records import RemoteResult, RemoteTool
 from connector.domain.catalog import AppSpec
-from connector.domain.errors import ConnectorError
+from connector.domain.errors import AppUnavailable, CallTimeout, ConnectorError, OutcomeUnknown
 from connector.domain.tokens import TokenSet
 
 MAX_PAGES = 5
@@ -54,12 +54,13 @@ class RemoteMcpAdapter:
         name: str,
         args: Mapping[str, Any],
         timeout_s: float,
+        purpose: str = "read",
     ) -> RemoteResult:
         outcome = HttpOutcome()
         try:
             async with asyncio.timeout(timeout_s):
                 async with self._factory.open(
-                    app, token.access_token, timeout_s, outcome
+                    app, token.access_token, timeout_s, outcome, purpose, name
                 ) as client:
                     result = await client.call_tool(
                         name, dict(args), read_timeout_seconds=timeout_s
@@ -70,4 +71,13 @@ class RemoteMcpAdapter:
         except BaseException as exc:
             if isinstance(exc, asyncio.CancelledError):
                 raise
-            raise translate(exc, outcome) from None
+            error = translate(exc, outcome)
+            if (
+                purpose == "write"
+                and outcome.call_sent
+                and outcome.status is None
+                and isinstance(error, CallTimeout | AppUnavailable)
+            ):
+                # The write request left and no answer came back: it may have happened at the app. Never retried.
+                raise OutcomeUnknown("the app did not confirm the action") from None
+            raise error from None

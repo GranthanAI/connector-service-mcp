@@ -434,6 +434,7 @@ class ConnectorAdapter(Protocol):
         name: str,
         args: Mapping[str, Any],
         timeout_s: float,
+        purpose: str = "read",
     ) -> RemoteResult: ...
 
 

@@ -86,6 +86,7 @@ def _build_app(app_id: str, body: dict[str, Any]) -> AppSpec:
             when_not_to_use=t.get("when_not_to_use", ""),
             user_description=t.get("user_description", ""),
             summary_template=t.get("summary_template"),
+            forced_args=t.get("forced_args", {}),
         )
         for name, t in body["tools"].items()
     }
@@ -107,6 +108,7 @@ def _build_app(app_id: str, body: dict[str, Any]) -> AppSpec:
         send_resource=bool(body.get("send_resource", True)),
         authorize_extra_params=body.get("authorize_extra_params", {}),
         mcp_headers=body.get("mcp_headers", {}),
+        mcp_write_headers=body.get("mcp_write_headers", {}),
         description=body.get("description", ""),
         icon=body.get("icon", ""),
         manage_url=body.get("manage_url"),

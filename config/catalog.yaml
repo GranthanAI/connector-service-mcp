@@ -4,7 +4,7 @@
 # server's (some servers change their text with the user's plan or access).
 # Tool names are PLACEHOLDERS until the owner runs tests/live/test_list_tools_live.py against the real servers and
 # fixes them (P6g). The X-MCP-Tools header follows this list automatically, so fixing a name here is the whole change.
-catalog_version: "2026-12-03-v4"
+catalog_version: "2026-12-04-v5"
 apps:
   notion:
     name: Notion
@@ -34,13 +34,16 @@ apps:
         user_description: Read a Notion page
         when_to_use: Read the full text of a Notion page found with notion-search.
         when_not_to_use: The page has not been found yet; use notion-search first.
-      notion-create-pages: # phase 9
+      # Write tools. The tool name and the paths in summary_template are PLACEHOLDERS until the owner confirms the real
+      # schemas with tests/live/test_list_tools_live.py (P6g); the paths below follow Notion's documented shape.
+      notion-create-pages:
         risk: write
-        description: Create new pages in the user's Notion workspace.
+        description: Create new pages in the user's Notion workspace. Only for an explicit request to create a page.
         user_description: Create a Notion page
-        when_to_use: The user asks to create a new page in their Notion.
-        when_not_to_use: The user only wants to read or search.
-        summary_template: "Create a Notion page titled '{title}'"
+        when_to_use: Only when the user explicitly asks to create a new page in their Notion.
+        when_not_to_use: The user only wants to read, search or summarise; never as a side effect of a question.
+        summary_template: 'Create a Notion page "{pages.0.properties.title}"'
+        forced_args: { allow_async: false } # the page exists when the call returns, not later
   github:
     name: GitHub
     description: Search your repositories, files and issues.
@@ -63,6 +66,11 @@ apps:
       X-MCP-Toolsets: "repos,issues"
       X-MCP-Tools: "{tools}"
       X-MCP-Readonly: "true"
+    # The ONE approved write call (never listing or reads): read-only off and only that write tool allowed.
+    mcp_write_headers:
+      X-MCP-Toolsets: "repos,issues"
+      X-MCP-Tools: "{tool}"
+      X-MCP-Readonly: "false"
     tools:
       search_repositories:
         risk: read
@@ -95,10 +103,10 @@ apps:
         user_description: Read a GitHub issue
         when_to_use: Read one GitHub issue, with its comments, by number.
         when_not_to_use: The issue number is not known; use list_issues first.
-      create_issue: # phase 9
+      create_issue:
         risk: write
-        description: Open a new issue in a GitHub repository.
+        description: Open a new issue in a GitHub repository. Only for an explicit request to create an issue.
         user_description: Create a GitHub issue
-        when_to_use: The user asks to open a new issue in a repository.
-        when_not_to_use: The user only wants to read or search issues.
-        summary_template: "Create issue '{title}' in {owner}/{repo}"
+        when_to_use: Only when the user explicitly asks to open a new issue in a repository.
+        when_not_to_use: The user only wants to read or search issues; never as a side effect of a question.
+        summary_template: 'Create a GitHub issue in {owner}/{repo}: "{title}"'

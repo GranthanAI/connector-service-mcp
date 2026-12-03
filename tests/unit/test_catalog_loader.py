@@ -31,7 +31,7 @@ def problems_of(tmp_path: Path, data: Any, **kw: Any) -> list[str]:
 
 def test_the_real_catalogue_loads() -> None:
     cat = load_catalog(REAL)
-    assert cat.version == "2026-12-03-v4"
+    assert cat.version == "2026-12-04-v5"
     assert set(cat.apps) == {"github", "notion"}
     github, notion = cat.app("github"), cat.app("notion")
     assert github.auth is AuthKind.OAUTH_STATIC and notion.auth is AuthKind.OAUTH_DISCOVERY
