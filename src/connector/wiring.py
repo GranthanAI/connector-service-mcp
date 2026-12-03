@@ -17,6 +17,7 @@ from connector.app.actions import (
     DenyAction,
     ExpireActions,
     GetAction,
+    StuckActions,
     WriteCounter,
 )
 from connector.app.catalog_service import ListApps
@@ -305,6 +306,7 @@ def build_container(settings: Settings) -> Container:
             purge_user,
             ReencryptOldKeys(uow_factory, cipher),
             expire_actions=ExpireActions(uow_factory, ids, clock),
+            stuck_actions=StuckActions(uow_factory, ids, clock, plan_gate, counter),
             audit_retention_months=settings.AUDIT_RETENTION_MONTHS,
         ),
         probes={

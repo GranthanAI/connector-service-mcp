@@ -7,7 +7,7 @@ completion commit together. It raises to ask for a retry (backoff in jobs/runner
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from connector.app.actions import ExpireActions
+from connector.app.actions import ExpireActions, StuckActions
 from connector.app.ports import (
     Clock,
     OAuthClientResolver,
@@ -35,6 +35,7 @@ class JobDeps:
     purge_user: PurgeUser | None = None
     rekey: ReencryptOldKeys | None = None
     expire_actions: ExpireActions | None = None
+    stuck_actions: StuckActions | None = None
     audit_retention_months: int = 3
 
 
@@ -53,7 +54,7 @@ HANDLERS: dict[str, Handler] = {}
 # Retries per kind: (max_attempts). The first try is attempt 1.
 MAX_ATTEMPTS: dict[str, int] = {
     "revoke": 6, "heartbeat": 3, "proactive_refresh": 1, "partitions": 3, "purge_sweep": 3,
-    "rekey": 3, "idempotency_gc": 1, "table_counts": 1, "expire_actions": 1,
+    "rekey": 3, "idempotency_gc": 1, "table_counts": 1, "expire_actions": 1, "stuck_actions": 1,
 }  # fmt: skip
 
 

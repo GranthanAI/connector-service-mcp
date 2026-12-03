@@ -35,6 +35,7 @@ def to_record(row: Any) -> ActionRecord:
         decided_at=row.decided_at,
         forced_args_applied=row.forced_args_applied,
         result_url=row.result_url,
+        call_started_at=row.call_started_at,
     )
 
 
@@ -59,6 +60,7 @@ def _values(rec: ActionRecord) -> dict[str, Any]:
         "decided_at": rec.decided_at,
         "forced_args_applied": rec.forced_args_applied,
         "result_url": rec.result_url,
+        "call_started_at": rec.call_started_at,
     }
 
 
@@ -112,6 +114,17 @@ class SqlActions:
             sa.select(pending_actions)
             .where(pending_actions.c.status == "pending", pending_actions.c.expires_at < now)
             .order_by(pending_actions.c.expires_at)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        return [to_record(r) for r in (await self._c.execute(q)).all()]
+
+    async def stuck(self, before: datetime, limit: int) -> list[ActionRecord]:
+        """Approved actions decided before `before` that never got an outcome (their process died), locked."""
+        q = (
+            sa.select(pending_actions)
+            .where(pending_actions.c.status == "approved", pending_actions.c.decided_at < before)
+            .order_by(pending_actions.c.decided_at)
             .limit(limit)
             .with_for_update(skip_locked=True)
         )

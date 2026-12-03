@@ -283,6 +283,14 @@ class FakeActionRepo:
         ]
         return sorted(rows, key=lambda a: a.expires_at)[:limit]
 
+    async def stuck(self, before: datetime, limit: int) -> list[ActionRecord]:
+        rows = [
+            a
+            for a in self._s.actions.values()
+            if a.status.value == "approved" and a.decided_at is not None and a.decided_at < before
+        ]
+        return sorted(rows, key=lambda a: a.decided_at)[:limit]  # type: ignore[arg-type,return-value]
+
     async def writes_since(self, user_id: UUID, since: datetime) -> int:
         return sum(
             1

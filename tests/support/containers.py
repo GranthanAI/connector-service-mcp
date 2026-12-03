@@ -30,6 +30,7 @@ from connector.app.actions import (
     DenyAction,
     ExpireActions,
     GetAction,
+    StuckActions,
     WriteCounter,
     WriteCountStore,
 )
@@ -283,6 +284,7 @@ def make_container(
             purge_user,
             ReencryptOldKeys(uow_factory, cipher),
             expire_actions=ExpireActions(uow_factory, ids, clock),
+            stuck_actions=StuckActions(uow_factory, ids, clock, plan_gate, counter),
             audit_retention_months=settings.AUDIT_RETENTION_MONTHS,
         ),
         closers=[outbound.close],

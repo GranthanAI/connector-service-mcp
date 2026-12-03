@@ -96,6 +96,14 @@ async def expire_actions(ctx: JobContext) -> None:
         log.info("actions_expired", count=expired)
 
 
+@job_handler("stuck_actions")
+async def stuck_actions(ctx: JobContext) -> None:
+    deps = ctx.deps
+    if deps is None or deps.stuck_actions is None:
+        raise RuntimeError("the stuck_actions handler needs StuckActions")
+    await deps.stuck_actions()
+
+
 @job_handler("table_counts")
 async def table_counts(ctx: JobContext) -> None:
     counts = await ctx.uow.maintenance.table_counts()

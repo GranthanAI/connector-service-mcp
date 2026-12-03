@@ -207,6 +207,7 @@ class ActionRecord:
     decided_at: datetime | None = None
     forced_args_applied: bool = False
     result_url: str | None = None
+    call_started_at: datetime | None = None  # set just before the write request is sent
 
 
 @dataclass(frozen=True)

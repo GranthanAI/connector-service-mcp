@@ -146,6 +146,10 @@ class ActionRepo(Protocol):
         """Pending actions past their expiry, locked so two workers never expire the same one."""
         ...
 
+    async def stuck(self, before: datetime, limit: int) -> list[ActionRecord]:
+        """Approved actions decided before `before` that never got an outcome, locked."""
+        ...
+
     async def writes_since(self, user_id: UUID, since: datetime) -> int:
         """Approved writes that ran or may have run (done, or failed with OUTCOME_UNKNOWN) since `since`."""
         ...

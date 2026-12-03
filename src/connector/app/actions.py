@@ -14,7 +14,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -290,6 +290,64 @@ class DenyAction:
         return self._views.view(denied)
 
 
+NOT_RUN = "NOT_RUN"  # approved, but the process died before the request was sent: it did not run, and is not a write
+STUCK_AFTER = timedelta(minutes=2)  # TOOL_CALL_DEADLINE_S (12 s) plus a generous margin
+
+
+@dataclass(frozen=True)
+class StuckResult:
+    not_run: int = 0
+    unknown: int = 0
+
+
+class StuckActions:
+    """The `stuck_actions` job body: an approved action whose process died, found two minutes later.
+
+    No `call_started_at`: the request was never sent -> failed / NOT_RUN, its slot goes back (not a write). With one: it may
+    have been sent -> failed / OUTCOME_UNKNOWN, and it stays counted (the slot was taken at approval)."""
+
+    def __init__(
+        self,
+        uow_factory: Callable[[], UnitOfWork],
+        ids: IdGenerator,
+        clock: Clock,
+        plan_gate: PlanGate,
+        counter: WriteCounter,
+    ) -> None:
+        self._uow_factory = uow_factory
+        self._ids = ids
+        self._clock = clock
+        self._plan_gate = plan_gate
+        self._counter = counter
+
+    async def __call__(self) -> StuckResult:
+        now = self._clock.now()
+        released: list[UUID] = []
+        unknown = 0
+        async with self._uow_factory() as uow:
+            for rec in await uow.actions.stuck(now - STUCK_AFTER, DUE_BATCH):
+                code = "OUTCOME_UNKNOWN" if rec.call_started_at is not None else NOT_RUN
+                domain = _domain(rec).transition(ActionEvent.RUN_FAILED, now, code)
+                ctx = RequestContext(
+                    correlation_id=f"stuck:{rec.id}", user_id=rec.user_id, caller="system"
+                )
+                await _finish(uow, self._ids, now, ctx, _apply(rec, domain), "failed")
+                if code == NOT_RUN:
+                    released.append(rec.user_id)
+                else:
+                    unknown += 1
+            await uow.commit()
+        for user_id in released:  # best effort: Valkey is only a cache of the day's count
+            try:
+                limits = await self._plan_gate.for_calls(user_id)
+                await self._counter.release(user_id, limits.connector_writes_per_day)
+            except ConnectorError:
+                log.warning("stuck_action_slot_not_released")
+        if released or unknown:
+            log.warning("stuck_actions_found", not_run=len(released), outcome_unknown=unknown)
+        return StuckResult(len(released), unknown)
+
+
 class ExpireActions:
     """The `expire_actions` job body: pending actions past their expiry become expired."""
 
@@ -441,6 +499,9 @@ class ApproveAction:
         result_url: str | None = None
         try:
             async with self._tools.admission(user_id):
+                approved = await self._mark_call_started(
+                    approved
+                )  # committed before anything is sent
                 result = await self._tools.call_remote(
                     conn, app, remote, args, started, purpose="write"
                 )
@@ -483,6 +544,14 @@ class ApproveAction:
             await uow.commit()
         self._record(rec, app_id, conn.id, status, error_code, started, len(result_text))
         return self._views.view(final)
+
+    async def _mark_call_started(self, approved: ActionRecord) -> ActionRecord:
+        """Its own short transaction: if the process dies after this, the stuck-actions job knows the request may have left."""
+        marked = replace(approved, call_started_at=self._clock.now())
+        async with self._uow_factory() as uow:
+            await uow.actions.update(marked)
+            await uow.commit()
+        return marked
 
     async def _live_connection(
         self, user_id: UUID, connection_id: UUID, app_id: str

@@ -122,6 +122,7 @@ pending_actions = sa.Table(
     sa.Column("decided_at", pg.TIMESTAMP(timezone=True)),
     sa.Column("forced_args_applied", sa.Boolean, nullable=False, server_default=sa.false()),
     sa.Column("result_url", sa.Text),
+    sa.Column("call_started_at", pg.TIMESTAMP(timezone=True)),
 )
 
 outbox = sa.Table(
