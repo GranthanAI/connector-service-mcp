@@ -69,6 +69,8 @@ jobs:
             sleep 2
           done
           echo "Kafka did not come up"; exit 1
+      - name: Latency tests (perf marker), on their own
+        run: uv run python -m pytest tests/integration/test_tools_list.py -m perf -q -s
       - name: Integration tests, one file at a time (each uses its own throwaway database, key prefix and topics)
         run: |
           set -e

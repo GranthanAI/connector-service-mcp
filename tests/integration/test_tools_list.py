@@ -277,6 +277,7 @@ async def test_the_user_summary_route(
         ).status_code == 403
 
 
+@pytest.mark.perf
 async def test_p95_of_a_warm_list_is_under_30_ms(
     app_engine: AsyncEngine, valkey_box: infra.ValkeySandbox
 ) -> None:

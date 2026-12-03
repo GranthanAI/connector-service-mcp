@@ -16,6 +16,7 @@ PROD: dict[str, str] = {
     "GATEWAY_SHARED_SECRET": "g" * 40,
     "INTERNAL_SERVICE_TOKENS": f"llm:{'a' * 40},admin:{'b' * 40}",
     "PUBLIC_BASE_URL": "https://api.granthan.com",
+    "OAUTH_CALLBACK_URL": "https://api.granthan.com/api/v1/connectors/oauth/callback",
     "FRONTEND_URL": "https://app.granthan.com",
     "GITHUB_CLIENT_ID": "id",
     "GITHUB_CLIENT_SECRET": "s" * 40,
@@ -129,3 +130,67 @@ def test_problems_never_contain_secret_values() -> None:
 def test_disabled_apps_parse() -> None:
     s = Settings(_env_file=None, CONNECTOR_DISABLED_APPS=" github , notion,,")  # type: ignore[call-arg]
     assert s.disabled_apps == frozenset({"github", "notion"})
+
+
+# --- P10-fix3: the URLs a production config must agree on ---
+
+CB = "https://api.granthan.com/api/v1/connectors/oauth/callback"
+
+
+@pytest.mark.parametrize(
+    ("override", "fragment"),
+    [
+        ({"PUBLIC_BASE_URL": "http://api.granthan.com"}, "PUBLIC_BASE_URL"),
+        (
+            {"PUBLIC_BASE_URL": "https://abc.ngrok-free.app", "OAUTH_CALLBACK_URL": ""},
+            "PUBLIC_BASE_URL",
+        ),
+        ({"PUBLIC_BASE_URL": "https://api.local", "OAUTH_CALLBACK_URL": ""}, "PUBLIC_BASE_URL"),
+        ({"FRONTEND_URL": "http://app.granthan.com"}, "FRONTEND_URL"),
+        ({"FRONTEND_URL": "https://abc.ngrok-free.dev"}, "FRONTEND_URL"),
+        ({"FRONTEND_URL": "https://127.0.0.1"}, "FRONTEND_URL"),
+        (
+            {"OAUTH_CALLBACK_URL": "http://api.granthan.com/api/v1/connectors/oauth/callback"},
+            "OAUTH_CALLBACK_URL must be an https",
+        ),
+        (
+            {"OAUTH_CALLBACK_URL": "https://localhost/api/v1/connectors/oauth/callback"},
+            "OAUTH_CALLBACK_URL must be an https",
+        ),
+        (
+            {"OAUTH_CALLBACK_URL": "https://api.granthan.com/connectors/v1/oauth/callback"},
+            "path must be exactly",
+        ),
+        (
+            {"OAUTH_CALLBACK_URL": "https://api.granthan.com/api/v1/connectors/oauth/callback/"},
+            "path must be exactly",
+        ),
+        (
+            {"OAUTH_CALLBACK_URL": "https://other.granthan.com/api/v1/connectors/oauth/callback"},
+            "same host as PUBLIC_BASE_URL",
+        ),
+        (
+            {"OAUTH_EXTRA_REDIRECT_URIS": "http://127.0.0.1:8080/api/v1/connectors/oauth/callback"},
+            "OAUTH_EXTRA_REDIRECT_URIS",
+        ),
+        (
+            {
+                "OAUTH_EXTRA_REDIRECT_URIS": f"{CB},https://abc.ngrok-free.app/api/v1/connectors/oauth/callback"
+            },
+            "OAUTH_EXTRA_REDIRECT_URIS",
+        ),
+        ({"GITHUB_CLIENT_ID": ""}, "GITHUB_CLIENT_ID"),
+    ],
+)
+def test_production_urls_must_be_https_agree_and_never_point_at_a_dev_machine(
+    override: dict[str, str], fragment: str
+) -> None:
+    assert any(fragment in p for p in problems(**override)), (override, problems(**override))
+
+
+def test_a_consistent_production_set_of_urls_passes_and_the_callback_may_be_implied() -> None:
+    assert problems(OAUTH_EXTRA_REDIRECT_URIS="https://api.granthan.com/other/ok") == []
+    assert (
+        problems(OAUTH_CALLBACK_URL="") == []
+    )  # implied: {PUBLIC_BASE_URL}/api/v1/connectors/oauth/callback
+    make(OAUTH_CALLBACK_URL=CB)  # also builds without raising in production mode

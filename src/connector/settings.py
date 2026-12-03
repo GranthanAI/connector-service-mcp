@@ -22,6 +22,13 @@ DEV_PUBLIC_BASE_URL = "http://127.0.0.1:8080"
 DEV_FRONTEND_URL = "http://127.0.0.1:3000"
 _KEY_ID = re.compile(r"^[a-z0-9]{1,8}$")
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+CALLBACK_PATH = "/api/v1/connectors/oauth/callback"
+
+
+def _dev_host(host: str | None) -> bool:
+    """A host that must never appear in a production URL: localhost, loopback, an ngrok tunnel, or a *.local name."""
+    h = (host or "").lower()
+    return not h or h in _LOCAL_HOSTS or h.endswith(".local") or "ngrok" in h
 
 
 class Settings(BaseSettings):
@@ -182,15 +189,32 @@ class Settings(BaseSettings):
                 problems.append("INTERNAL_SERVICE_TOKENS names must be unique")
 
         public = urlparse(self.PUBLIC_BASE_URL)
-        if public.scheme != "https" or (public.hostname or "") in _LOCAL_HOSTS:
-            problems.append("PUBLIC_BASE_URL must be an https URL that is not localhost")
+        if public.scheme != "https" or _dev_host(public.hostname):
+            problems.append(
+                "PUBLIC_BASE_URL must be an https URL that is not localhost, a tunnel or *.local"
+            )
         frontend = urlparse(self.FRONTEND_URL)
-        if frontend.scheme != "https" or (frontend.hostname or "") in _LOCAL_HOSTS:
-            problems.append("FRONTEND_URL must be an https URL that is not localhost")
+        if frontend.scheme != "https" or _dev_host(frontend.hostname):
+            problems.append(
+                "FRONTEND_URL must be an https URL that is not localhost, a tunnel or *.local"
+            )
 
         callback = urlparse(self.oauth_callback_url)
-        if callback.scheme != "https" or (callback.hostname or "") in _LOCAL_HOSTS:
-            problems.append("OAUTH_CALLBACK_URL must be an https URL that is not localhost")
+        if callback.scheme != "https" or _dev_host(callback.hostname):
+            problems.append(
+                "OAUTH_CALLBACK_URL must be an https URL that is not localhost, a tunnel or *.local"
+            )
+        elif callback.path != CALLBACK_PATH:
+            problems.append(f"OAUTH_CALLBACK_URL path must be exactly {CALLBACK_PATH}")
+        if callback.hostname and public.hostname and callback.hostname != public.hostname:
+            problems.append("OAUTH_CALLBACK_URL must be on the same host as PUBLIC_BASE_URL")
+        for extra in self.registration_redirect_uris[1:]:
+            parts = urlparse(extra)
+            if parts.scheme != "https" or _dev_host(parts.hostname):
+                problems.append(
+                    "OAUTH_EXTRA_REDIRECT_URIS entries must be https URLs that are not localhost, a tunnel or *.local"
+                )
+                break
 
         github_enabled = "github" not in self.disabled_apps
         if github_enabled and (

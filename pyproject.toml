@@ -65,8 +65,9 @@ pythonpath = ["src", "."]
 markers = [
   "live: talks to real apps with real accounts; skipped by default (owner runs it)",
   "smoke: boots the real API and worker as subprocesses (slow); run once per phase and in CI",
+  "perf: latency assertions (p95); they flake when other tests run at the same time, so they run alone: `make test-perf`",
 ]
-addopts = "-m 'not live'"
+addopts = "-m 'not live and not perf'"
 
 [tool.ruff]
 extend-exclude = ["src/connector/gen"]

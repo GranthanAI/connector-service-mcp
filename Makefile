@@ -1,5 +1,5 @@
 # Windows without make: run the commands by hand, e.g.  .venv\Scripts\python -m pytest tests\unit\test_settings.py -q
-.PHONY: help setup infra-up infra-down db-create db-migrate topics dev worker test lint fmt proto proto-check contracts docker-build docker-up docker-down clean
+.PHONY: help setup infra-up infra-down db-create db-migrate topics dev worker test test-perf lint fmt proto proto-check contracts docker-build docker-up docker-down clean
 
 help:
 	@echo "connector-service (port 8011)"
@@ -46,6 +46,10 @@ dev:
 
 worker:
 	uv run python -m connector.main_worker
+
+# Latency assertions (p95) run alone: they flake when other tests run at the same time.
+test-perf:
+	uv run python -m pytest tests/integration/test_tools_list.py -m perf -q -s
 
 # One file at a time; the full suite is run by the owner.
 test:
