@@ -6,7 +6,15 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Response
 
 from connector.api.deps import ContainerDep, require_caller
-from connector.api.internal.models import CallToolIn, CallToolOk, ListToolsIn, ListToolsOut, ToolOut
+from connector.api.internal.models import (
+    CallToolConfirm,
+    CallToolIn,
+    CallToolOk,
+    ListToolsIn,
+    ListToolsOut,
+    ToolOut,
+)
+from connector.app.actions import CallToolConfirm as ConfirmationRequired
 from connector.app.context import RequestContext
 from connector.app.tool_service import CallToolCommand
 from connector.domain.errors import RateLimited
@@ -30,10 +38,10 @@ async def list_tools(
     )
 
 
-@router.post("/tools/call", response_model=CallToolOk)
+@router.post("/tools/call", response_model=CallToolOk | CallToolConfirm)
 async def call_tool(
     body: CallToolIn, container: ContainerDep, ctx: LlmCaller, response: Response
-) -> CallToolOk:
+) -> CallToolOk | CallToolConfirm:
     response.headers["Cache-Control"] = "no-store"
     ok = await container.call_tool(
         CallToolCommand(
@@ -45,6 +53,14 @@ async def call_tool(
             trace_id=body.trace_id or ctx.trace_id,
         )
     )
+    if isinstance(ok, ConfirmationRequired):
+        return CallToolConfirm(
+            action_id=ok.action_id,
+            app_id=ok.app_id,
+            tool=ok.tool,
+            summary=ok.summary,
+            expires_at=ok.expires_at,
+        )
     return CallToolOk(
         app_id=ok.app_id,
         tool=ok.tool,

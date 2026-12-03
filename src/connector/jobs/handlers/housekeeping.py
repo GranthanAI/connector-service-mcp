@@ -8,6 +8,8 @@
 | table_counts     | weekly                | log row counts (no DDL, no VACUUM: autovacuum does that)                   |
 """
 
+from datetime import timedelta
+
 import structlog
 
 from connector.jobs.handlers import JobContext, job_handler
@@ -20,6 +22,9 @@ DAY_SECONDS = 86400
 # route template. Every other route keeps its rows 24 hours.
 SHORT_TTL_SUFFIXES = {"/connect": 600, "/reconnect": 600}
 SWEEP_BATCH = 200
+ACTION_BLOB_RETENTION = timedelta(
+    days=30
+)  # sealed args and results of ended actions; the row itself stays for support
 
 
 @job_handler("partitions")
@@ -49,7 +54,16 @@ async def purge_sweep(ctx: JobContext) -> None:
             log.warning("purge_sweep_user_failed", error=type(exc).__name__)
             continue
         swept += 0 if result.already_done else 1
-    log.info("purge_sweep_done", candidates=len(users), swept=swept, failed=failed)
+    cleared = await ctx.uow.maintenance.clear_action_blobs(
+        ctx.clock.now() - ACTION_BLOB_RETENTION, SWEEP_BATCH * 5
+    )
+    log.info(
+        "purge_sweep_done",
+        candidates=len(users),
+        swept=swept,
+        failed=failed,
+        action_blobs_cleared=cleared,
+    )
     if failed:
         raise RuntimeError(f"{failed} users could not be swept")  # the job retries with backoff
 
@@ -70,6 +84,16 @@ async def idempotency_gc(ctx: JobContext) -> None:
         ctx.clock.now(), default_ttl_s=DAY_SECONDS, short_suffixes=SHORT_TTL_SUFFIXES
     )
     log.info("idempotency_gc_done", deleted=deleted)
+
+
+@job_handler("expire_actions")
+async def expire_actions(ctx: JobContext) -> None:
+    deps = ctx.deps
+    if deps is None or deps.expire_actions is None:
+        raise RuntimeError("the expire_actions handler needs ExpireActions")
+    expired = await deps.expire_actions()
+    if expired:
+        log.info("actions_expired", count=expired)
 
 
 @job_handler("table_counts")

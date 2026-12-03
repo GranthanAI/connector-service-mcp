@@ -51,6 +51,17 @@ class CallToolOk(BaseModel):
     result_chars: int
 
 
+class CallToolConfirm(BaseModel):
+    """A write tool does not run at once: the user must approve it in the UI. Nothing has happened at the app yet."""
+
+    status: Literal["confirmation_required"] = "confirmation_required"
+    action_id: UUID
+    app_id: str
+    tool: str
+    summary: str
+    expires_at: datetime
+
+
 class SummaryConnection(BaseModel):
     app_id: str
     status: Literal["active", "needs_reauth"]

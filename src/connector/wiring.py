@@ -10,6 +10,15 @@ from dataclasses import dataclass, field
 
 from connector.adapters.clock import SystemClock
 from connector.adapters.kafka.producer import KafkaProducer
+from connector.app.actions import (
+    ActionViews,
+    ApproveAction,
+    CreatePendingAction,
+    DenyAction,
+    ExpireActions,
+    GetAction,
+    WriteCounter,
+)
 from connector.app.catalog_service import ListApps
 from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
 from connector.app.connections import Disconnect, ListConnections
@@ -62,6 +71,11 @@ class Container:
     call_tool: CallTool
     deleted_users: DeletedUsers
     purge_user: PurgeUser
+    create_action: CreatePendingAction
+    approve_action: ApproveAction
+    deny_action: DenyAction
+    get_action: GetAction
+    expire_actions: ExpireActions
     audit: AuditSink
     start_connect: StartConnect
     start_reconnect: StartReconnect
@@ -121,6 +135,7 @@ def build_container(settings: Settings) -> Container:
         default_buckets,
     )
     from connector.adapters.valkey.tool_cache import ValkeyToolCache
+    from connector.adapters.valkey.write_counter import ValkeyWriteCounterStore
 
     catalog = load_catalog(
         settings.CATALOG_PATH, settings.disabled_apps
@@ -208,14 +223,32 @@ def build_container(settings: Settings) -> Container:
         settings.MAX_TOOLS_PER_USER,
         deleted_users,
     )
+    counter = WriteCounter(ValkeyWriteCounterStore(valkey, keys), uow_factory, clock)
+    create_action = CreatePendingAction(uow_factory, cipher, ids, clock)
     call_tool = CallTool(
         fetcher, uow_factory, plan_gate, token_service, adapters, guard, rate_limiter, concurrency, keys.user_calls,
         audit, metrics, clock, ids, deleted_users,
+        create_action=create_action, counter=counter,
         result_max_chars=settings.TOOL_RESULT_MAX_CHARS,
         deadline_s=settings.TOOL_CALL_DEADLINE_S,
         mcp_timeout_s=settings.MCP_CALL_TIMEOUT_S,
     )  # fmt: skip
 
+    views = ActionViews(catalog, cipher)
+    approve_action = ApproveAction(
+        uow_factory,
+        cipher,
+        ids,
+        clock,
+        catalog,
+        deleted_users,
+        plan_gate,
+        call_tool,
+        counter,
+        views,
+        audit,
+        metrics,
+    )
     disconnect = Disconnect(uow_factory, cipher, ids, clock, tool_cache, catalog)
     purge_user = PurgeUser(uow_factory, disconnect, deleted_users, tool_cache, clock)
 
@@ -239,6 +272,11 @@ def build_container(settings: Settings) -> Container:
         list_tools=list_tools,
         call_tool=call_tool,
         deleted_users=deleted_users,
+        create_action=create_action,
+        approve_action=approve_action,
+        deny_action=DenyAction(uow_factory, views, ids, clock),
+        get_action=GetAction(uow_factory, views),
+        expire_actions=ExpireActions(uow_factory, ids, clock),
         purge_user=purge_user,
         audit=audit,
         startups=[audit.start],
@@ -266,7 +304,8 @@ def build_container(settings: Settings) -> Container:
             token_service,
             purge_user,
             ReencryptOldKeys(uow_factory, cipher),
-            settings.AUDIT_RETENTION_MONTHS,
+            expire_actions=ExpireActions(uow_factory, ids, clock),
+            audit_retention_months=settings.AUDIT_RETENTION_MONTHS,
         ),
         probes={
             "postgres": postgres_probe(engine),

@@ -23,6 +23,16 @@ from connector.adapters.oauth.registration import ClientResolver
 from connector.adapters.oauth.token_client import TokenClient
 from connector.adapters.resilience.guard import ResilienceGuard
 from connector.adapters.valkey.keys import KeyBuilder
+from connector.app.actions import (
+    ActionViews,
+    ApproveAction,
+    CreatePendingAction,
+    DenyAction,
+    ExpireActions,
+    GetAction,
+    WriteCounter,
+    WriteCountStore,
+)
 from connector.app.catalog_service import ListApps
 from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
 from connector.app.connections import Disconnect, ListConnections
@@ -68,6 +78,7 @@ from tests.fakes.ports import (
     FakeRateLimiter,
     FakeState,
     FakeToolCache,
+    FakeWriteCountStore,
     make_uow_factory,
 )
 from tests.support.clock import FrozenClock
@@ -117,6 +128,7 @@ def make_container(
     clients: OAuthClientResolver | None = None,
     warm_up: bool = True,
     deleted_user_cache: DeletedUserCache | None = None,
+    write_store: WriteCountStore | None = None,
     discovery: OAuthDiscovery | None = None,
     audit: AuditSink | None = None,
     guard: AppGuard | None = None,
@@ -190,13 +202,31 @@ def make_container(
         settings.MAX_TOOLS_PER_USER,
         deleted_users,
     )
+    counter = WriteCounter(write_store or FakeWriteCountStore(), uow_factory, clock)
+    create_action = CreatePendingAction(uow_factory, cipher, ids, clock)
     call_tool = CallTool(
         fetcher, uow_factory, plan_gate, token_service, adapters, guard, rate_limiter, concurrency, keys.user_calls,
         audit, metrics, clock, ids, deleted_users,
+        create_action=create_action, counter=counter,
         result_max_chars=settings.TOOL_RESULT_MAX_CHARS,
         deadline_s=settings.TOOL_CALL_DEADLINE_S,
         mcp_timeout_s=settings.MCP_CALL_TIMEOUT_S,
     )  # fmt: skip
+    views = ActionViews(catalog, cipher)
+    approve_action = ApproveAction(
+        uow_factory,
+        cipher,
+        ids,
+        clock,
+        catalog,
+        deleted_users,
+        plan_gate,
+        call_tool,
+        counter,
+        views,
+        audit,
+        metrics,
+    )
     disconnect = Disconnect(uow_factory, cipher, ids, clock, tool_cache, catalog)
     purge_user = PurgeUser(uow_factory, disconnect, deleted_users, tool_cache, clock)
     return Container(
@@ -221,6 +251,11 @@ def make_container(
         list_tools=list_tools,
         call_tool=call_tool,
         deleted_users=deleted_users,
+        create_action=create_action,
+        approve_action=approve_action,
+        deny_action=DenyAction(uow_factory, views, ids, clock),
+        get_action=GetAction(uow_factory, views),
+        expire_actions=ExpireActions(uow_factory, ids, clock),
         purge_user=purge_user,
         audit=audit,
         start_connect=StartConnect(
@@ -247,7 +282,8 @@ def make_container(
             token_service,
             purge_user,
             ReencryptOldKeys(uow_factory, cipher),
-            settings.AUDIT_RETENTION_MONTHS,
+            expire_actions=ExpireActions(uow_factory, ids, clock),
+            audit_retention_months=settings.AUDIT_RETENTION_MONTHS,
         ),
         closers=[outbound.close],
     )

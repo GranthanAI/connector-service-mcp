@@ -548,6 +548,34 @@ class FakeDeletedUserCache:
             self.values[user_id] = deleted
 
 
+class FakeWriteCountStore:
+    """The day's reserved write slots in memory; `down` makes it answer "unavailable" like Valkey being unreachable."""
+
+    def __init__(self) -> None:
+        self.counts: dict[tuple[UUID, Any], int] = {}
+        self.down = False
+
+    async def get(self, user_id: UUID, day: Any) -> int | None:
+        return None if self.down else self.counts.get((user_id, day))
+
+    async def seed(self, user_id: UUID, day: Any, value: int) -> None:
+        if not self.down:
+            self.counts.setdefault((user_id, day), value)
+
+    async def reserve(self, user_id: UUID, day: Any, cap: int) -> bool | None:
+        if self.down:
+            return None
+        n = self.counts.get((user_id, day), 0) + 1
+        if n > cap:
+            return False
+        self.counts[(user_id, day)] = n
+        return True
+
+    async def release(self, user_id: UUID, day: Any) -> None:
+        if not self.down:
+            self.counts[(user_id, day)] = max(self.counts.get((user_id, day), 0) - 1, 0)
+
+
 class FakeUnitOfWork:
     """Works on a copy of the store; the copy replaces the store only on commit()."""
 

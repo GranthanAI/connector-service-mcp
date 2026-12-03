@@ -22,6 +22,9 @@ GATEWAY_ROUTES = {
     ("POST", "/connectors/v1/connections/{connection_id}/reconnect"),
     ("DELETE", "/connectors/v1/connections/{connection_id}"),
     ("GET", "/connectors/v1/oauth/callback"),
+    ("GET", "/connectors/v1/actions/{action_id}"),
+    ("POST", "/connectors/v1/actions/{action_id}/approve"),
+    ("POST", "/connectors/v1/actions/{action_id}/deny"),
 }
 PUBLIC = {("GET", "/connectors/v1/oauth/callback")}
 USER = str(uuid4())
@@ -60,7 +63,11 @@ async def test_the_paths_the_gateway_rewrites_to_exist(
 
 
 def concrete(path: str) -> str:
-    return path.replace("{app_id}", "github").replace("{connection_id}", str(uuid4()))
+    return (
+        path.replace("{app_id}", "github")
+        .replace("{connection_id}", str(uuid4()))
+        .replace("{action_id}", str(uuid4()))
+    )
 
 
 async def test_every_gateway_route_but_the_callback_refuses_a_missing_or_wrong_secret(

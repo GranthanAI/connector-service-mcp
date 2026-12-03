@@ -144,3 +144,38 @@ def test_missing_fields_and_non_strings() -> None:
         == '5 (none) ["x", 1] (not set)'
     )
     assert render_summary("no fields", {"a": "x"}) == "no fields"
+
+
+def test_dotted_paths_follow_dicts_and_list_indexes() -> None:
+    args = {
+        "pages": [{"properties": {"title": "Q1 plan"}}, {"properties": {"title": "Q2"}}],
+        "meta": {"repo": {"name": "r"}},
+    }
+    assert (
+        render_summary("Create {pages.0.properties.title} / {pages.1.properties.title}", args)
+        == "Create Q1 plan / Q2"
+    )
+    assert render_summary("in {meta.repo.name}", args) == "in r"
+
+
+def test_a_missing_dotted_path_renders_not_set_and_never_raises() -> None:
+    args = {"pages": [{"properties": {}}], "title": "t"}
+    for template in (
+        "{pages.0.properties.title}",
+        "{pages.5.properties.title}",
+        "{pages.x}",
+        "{title.deeper}",
+        "{nope.a.b}",
+    ):
+        assert render_summary(template, args) == "(not set)", template
+
+
+def test_dotted_values_are_escaped_and_cut_like_top_level_ones() -> None:
+    args = {"pages": [{"properties": {"title": "a\nb" + "x" * 200}}]}
+    out = render_summary("T: {pages.0.properties.title}", args)
+    assert "\n" not in out and "a\\nb" in out and len(out) <= len("T: ") + 80
+
+
+def test_only_named_paths_are_ever_rendered() -> None:
+    args = {"pages": [{"properties": {"title": "T"}, "secret": "SECRET-BODY"}]}
+    assert "SECRET" not in render_summary("{pages.0.properties.title}", args)

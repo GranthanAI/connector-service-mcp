@@ -20,6 +20,7 @@ from connector.adapters.valkey.rate_limit import (
     default_buckets,
 )
 from connector.adapters.valkey.tool_cache import ValkeyToolCache
+from connector.adapters.valkey.write_counter import ValkeyWriteCounterStore
 from connector.api.app_factory import create_app
 from connector.app.aad import aad_credentials
 from connector.app.records import ConnectionRecord, CredentialRecord
@@ -56,7 +57,19 @@ READ_TOOLS = {
 
 def _specs() -> dict[str, ToolSpec]:
     specs = {name: ToolSpec(name, Risk.READ, **kw) for name, kw in READ_TOOLS.items()}
-    specs["create_page"] = ToolSpec("create_page", Risk.WRITE, summary_template="Create '{title}'")
+    specs["create_page"] = ToolSpec(
+        "create_page",
+        Risk.WRITE,
+        summary_template='Create a page "{title}"',
+        description="Create a page.",
+        forced_args={"allow_async": False},
+    )
+    specs["create_slow"] = ToolSpec(
+        "create_slow", Risk.WRITE, summary_template='Slow create "{title}"'
+    )
+    specs["create_broken"] = ToolSpec(
+        "create_broken", Risk.WRITE, summary_template='Broken create "{title}"'
+    )
     return specs
 
 
@@ -65,13 +78,13 @@ def mcp_catalog(base_catalog: Catalog, mcp_url: str) -> Catalog:
     notion = replace(
         base_catalog.app("notion"),
         mcp_url=mcp_url,
-        allowed_hosts=frozenset({"127.0.0.1"}),
+        allowed_hosts=frozenset({"127.0.0.1", "app.test"}),  # app.test: the host of result links
         tools=_specs(),
     )
     github: AppSpec = replace(
         base_catalog.app("github"),
         mcp_url=mcp_url,
-        allowed_hosts=frozenset({"127.0.0.1"}),
+        allowed_hosts=frozenset({"127.0.0.1", "app.test"}),  # app.test: the host of result links
         tools=_specs(),
     )
     return Catalog.build("test-catalog", [notion, github])
@@ -88,6 +101,7 @@ class McpEnv:
     tokens: FakeTokenEndpoint
     cache: ValkeyToolCache
     entitlements: FakeEntitlements
+    limits_cache: FakeLimitsCache
 
     llm = {"Authorization": f"Bearer {LLM_TOKEN}"}
     admin = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
@@ -169,6 +183,7 @@ async def mcp_env(
         FakeAuditSink(),
     )
     e.entitlements = FakeEntitlements(PlanLimits(5, 0))
+    e.limits_cache = FakeLimitsCache()
     e.cache = ValkeyToolCache(valkey, keys)
     e.tokens = FakeTokenEndpoint()
     e.tokens.refresh = _refreshing(e)  # type: ignore[method-assign]
@@ -182,7 +197,8 @@ async def mcp_env(
         cipher=CIPHER,
         tool_cache=e.cache,
         entitlements=e.entitlements,
-        limits_cache=FakeLimitsCache(),
+        limits_cache=e.limits_cache,
+        write_store=ValkeyWriteCounterStore(valkey, keys),
         lock=ValkeyLock(valkey),
         rate_limiter=ValkeyRateLimiter(
             valkey,

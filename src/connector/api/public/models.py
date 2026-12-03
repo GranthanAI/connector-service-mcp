@@ -36,6 +36,24 @@ class AppsOut(BaseModel):
     apps: list[AppOut]
 
 
+class ActionOut(BaseModel):
+    """What the approval card shows. Never the arguments."""
+
+    id: UUID
+    status: Literal["pending", "approved", "denied", "expired", "done", "failed"]
+    app_id: str
+    app_name: str
+    icon: str
+    tool: str
+    summary: str
+    created_at: datetime
+    expires_at: datetime
+    decided_at: datetime | None = None
+    error_code: str | None = None
+    result_url: str | None = None  # a link on one of the app's own hosts, only when done
+    result_excerpt: str | None = None  # the first 300 characters of the result, only when done
+
+
 class ConnectionOut(BaseModel):
     id: UUID
     app_id: str

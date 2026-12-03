@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from connector.adapters.db import partitions
+from connector.adapters.db.repos.actions import to_record as action_record
 from connector.adapters.db.repos.credentials import _client, _cred
 from connector.adapters.db.tables import (
     connections,
@@ -19,9 +20,11 @@ from connector.adapters.db.tables import (
     idempotency_keys,
     jobs,
     oauth_clients,
+    pending_actions,
     tool_calls,
 )
 from connector.app.records import (
+    ActionRecord,
     CredentialRecord,
     DeletedUserRecord,
     JobRecord,
@@ -158,6 +161,46 @@ class SqlMaintenance:
             .with_for_update()
         )
         return [_client(r) for r in (await self._c.execute(q)).all()]
+
+    async def clear_action_blobs(self, cutoff: datetime, limit: int) -> int:
+        doomed = (
+            sa.select(pending_actions.c.id)
+            .where(
+                pending_actions.c.status.in_(("denied", "expired", "done", "failed")),
+                pending_actions.c.decided_at < cutoff,
+                sa.or_(
+                    sa.func.length(pending_actions.c.args) > 0,
+                    pending_actions.c.result.is_not(None),
+                ),
+            )
+            .limit(limit)
+        )
+        res = await self._c.execute(
+            sa.update(pending_actions)
+            .where(pending_actions.c.id.in_(doomed.scalar_subquery()))
+            .values(args=b"", result=None)
+        )
+        return int(res.rowcount)
+
+    async def actions_not_key(
+        self, current: str, after: UUID | None, limit: int
+    ) -> list[ActionRecord]:
+        q = sa.select(pending_actions).where(
+            pending_actions.c.key_id != current, sa.func.length(pending_actions.c.args) > 0
+        )
+        if after is not None:
+            q = q.where(pending_actions.c.id > after)
+        q = q.order_by(pending_actions.c.id).limit(limit).with_for_update()
+        return [action_record(r) for r in (await self._c.execute(q)).all()]
+
+    async def replace_action_sealed(
+        self, action_id: UUID, args: Sealed, result: Sealed | None
+    ) -> None:
+        await self._c.execute(
+            sa.update(pending_actions)
+            .where(pending_actions.c.id == action_id)
+            .values(args=args.blob, key_id=args.key_id, result=result.blob if result else None)
+        )
 
     async def jobs_not_key(self, current: str, after_id: int, limit: int) -> list[JobRecord]:
         from connector.adapters.db.repos.plumbing import _job

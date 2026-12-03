@@ -1,6 +1,48 @@
 {
   "components": {
     "schemas": {
+      "CallToolConfirm": {
+        "description": "A write tool does not run at once: the user must approve it in the UI. Nothing has happened at the app yet.",
+        "properties": {
+          "action_id": {
+            "format": "uuid",
+            "title": "Action Id",
+            "type": "string"
+          },
+          "app_id": {
+            "title": "App Id",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "status": {
+            "const": "confirmation_required",
+            "default": "confirmation_required",
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_id",
+          "app_id",
+          "tool",
+          "summary",
+          "expires_at"
+        ],
+        "title": "CallToolConfirm",
+        "type": "object"
+      },
       "CallToolIn": {
         "properties": {
           "args": {
@@ -361,7 +403,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CallToolOk"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CallToolOk"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CallToolConfirm"
+                    }
+                  ],
+                  "title": "Response Call Tool Internal V1 Tools Call Post"
                 }
               }
             },

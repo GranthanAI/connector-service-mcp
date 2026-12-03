@@ -9,7 +9,7 @@ Order, each step in its own unit of work so a crash resumes cleanly when the mes
    `purged`, and `connector.disconnected` (reason `purge`) goes to the outbox;
 4. strip labels from the user's remaining connections and connection events; delete their idempotency keys;
 5. set `tool_calls.user_id = NULL` in batches of 1,000 (a SECURITY DEFINER function; the table is insert-only);
-6. (Phase 9 hook: delete the user's `pending_actions` here);
+6. delete the user's `pending_actions` (a SECURITY DEFINER function: the runtime role has no DELETE);
 7. final unit of work: `purged_at` on the tombstone and the `processed_events` row, together.
 Finally the tool-list generation is bumped. The log line carries counts only.
 """
@@ -52,6 +52,7 @@ class PurgeResult:
     connections: int = 0
     idempotency_keys: int = 0
     audit_rows: int = 0
+    actions: int = 0
 
 
 class PurgeUser:
@@ -115,7 +116,9 @@ class PurgeUser:
             if n == 0:
                 break
 
-        # Phase 9 hook: delete this user's pending_actions here (table arrives with migration 0006).
+        async with self._uow_factory() as uow:
+            actions = await uow.actions.delete_for_user(user_id)
+            await uow.commit()
 
         async with self._uow_factory() as uow:
             await uow.deleted_users.mark_purged(user_id, self._clock.now())
@@ -127,6 +130,7 @@ class PurgeUser:
             connections=disconnected,
             idempotency_keys=keys,
             audit_rows=audit_rows,
+            actions=actions,
             event_id=event_id,
         )
-        return PurgeResult(False, disconnected, keys, audit_rows)
+        return PurgeResult(False, disconnected, keys, audit_rows, actions)

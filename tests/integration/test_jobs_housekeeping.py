@@ -353,3 +353,107 @@ async def _live(env: McpEnv, user, app: str):  # type: ignore[no-untyped-def]
         rec = await uow.connections.get_live(user, app)
         assert rec is not None
         return rec.id
+
+
+# ---------- pending_actions: retention and rekey ----------
+
+
+async def _put_action(
+    engine: AsyncEngine, cipher, status: str, decided_days_ago: int | None, message: str
+):  # type: ignore[no-untyped-def]
+    from connector.app.aad import aad_action_args, aad_action_result
+    from connector.app.records import ActionRecord
+    from connector.domain.actions import ActionStatus
+
+    user, conn, action = uuid4(), uuid4(), uuid4()
+    async with SqlUnitOfWork(engine) as uow:
+        await uow.connections.insert(
+            ConnectionRecord(conn, user, "github", ConnStatus.ACTIVE, "v1", NOW)
+        )
+        await uow.actions.insert(
+            ActionRecord(
+                action,
+                user,
+                conn,
+                "github__create_issue",
+                cipher.encrypt(b'{"title": "t"}', aad_action_args(action, user)),
+                "Create an issue",
+                ActionStatus(status),
+                NOW,
+                NOW + timedelta(minutes=10),
+                cipher.encrypt(
+                    b"created https://github.com/o/r/issues/1", aad_action_result(action, user)
+                )
+                if status == "done"
+                else None,
+                None,
+                message,
+                None,
+                NOW - timedelta(days=decided_days_ago) if decided_days_ago is not None else None,
+                result_url="https://github.com/o/r/issues/1" if status == "done" else None,
+            )  # fmt: skip
+        )
+        await uow.commit()
+    return action, user
+
+
+async def test_purge_sweep_empties_the_sealed_args_and_results_of_actions_that_ended_over_30_days_ago(
+    app_engine: AsyncEngine, valkey_box: infra.ValkeySandbox
+) -> None:
+    async with mcp_env(app_engine, valkey_box) as env:
+        cipher = env.container.cipher
+        old_done, _ = await _put_action(app_engine, cipher, "done", 31, "r-1")
+        old_denied, _ = await _put_action(app_engine, cipher, "denied", 45, "r-2")
+        recent, _ = await _put_action(app_engine, cipher, "done", 29, "r-3")
+        pending, _ = await _put_action(app_engine, cipher, "pending", None, "r-4")
+        await run_job(env, "purge_sweep")
+        async with SqlUnitOfWork(app_engine) as uow:
+            for action in (old_done, old_denied):
+                rec = await uow.actions.get(action)
+                assert (
+                    rec is not None and rec.args.blob == b"" and rec.result is None
+                )  # blobs gone ...
+                assert rec.summary == "Create an issue" and rec.status.value in (
+                    "done",
+                    "denied",
+                )  # ... the row stays
+            kept = await uow.actions.get(recent)
+            assert kept is not None and kept.args.blob and kept.result is not None
+            waiting = await uow.actions.get(pending)
+            assert waiting is not None and waiting.args.blob
+        await run_job(env, "purge_sweep")  # nothing more to do, nothing breaks
+
+
+async def test_rekey_also_moves_the_sealed_args_and_results_of_actions(
+    app_engine: AsyncEngine,
+) -> None:
+    old = AesGcmCipher.from_config(K1)
+    rotated = AesGcmCipher.from_config(f"{K2},{K1}")
+    only_new = AesGcmCipher.from_config(K2)
+    from connector.app.aad import aad_action_args, aad_action_result
+
+    fresh, user = await _put_action(app_engine, old, "done", 1, "k-1")
+    ended, _ = await _put_action(app_engine, old, "denied", 40, "k-2")
+    async with SqlUnitOfWork(
+        app_engine
+    ) as uow:  # the 30-day cleanup leaves empty blobs: nothing to re-encrypt there
+        assert await uow.maintenance.clear_action_blobs(NOW - timedelta(days=30), 100000) >= 1
+        await uow.commit()
+    report = await ReencryptOldKeys(lambda: SqlUnitOfWork(app_engine), rotated, batch=1)()
+    assert report.actions >= 1
+    async with SqlUnitOfWork(app_engine) as uow:
+        rec = await uow.actions.get(fresh)
+        assert (
+            rec is not None
+            and rec.args.key_id == "k2"
+            and rec.result is not None
+            and rec.result.key_id == "k2"
+        )
+        assert only_new.decrypt(rec.args, aad_action_args(fresh, user)) == b'{"title": "t"}'
+        assert only_new.decrypt(rec.result, aad_action_result(fresh, user)).startswith(
+            b"created https://"
+        )
+        cleared = await uow.actions.get(ended)
+        assert cleared is not None and cleared.args.blob == b""  # skipped: nothing left to move
+    again = await ReencryptOldKeys(lambda: SqlUnitOfWork(app_engine), rotated)()
+    assert again.actions == 0

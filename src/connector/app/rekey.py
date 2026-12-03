@@ -13,7 +13,14 @@ from uuid import UUID
 
 import structlog
 
-from connector.app.aad import aad_credentials, aad_idempotency, aad_job_payload, aad_oauth_client
+from connector.app.aad import (
+    aad_action_args,
+    aad_action_result,
+    aad_credentials,
+    aad_idempotency,
+    aad_job_payload,
+    aad_oauth_client,
+)
 from connector.app.ports import SecretCipher, UnitOfWork
 from connector.app.records import CredentialRecord, Sealed
 from connector.domain.errors import DecryptError
@@ -28,11 +35,12 @@ class RekeyReport:
     oauth_clients: int = 0
     jobs: int = 0
     idempotency: int = 0
+    actions: int = 0
     left: int = 0  # rows that could not be moved (unreadable); a rerun will not fix them
 
     @property
     def moved(self) -> int:
-        return self.credentials + self.oauth_clients + self.jobs + self.idempotency
+        return self.credentials + self.oauth_clients + self.jobs + self.idempotency + self.actions
 
 
 class ReencryptOldKeys:
@@ -50,6 +58,7 @@ class ReencryptOldKeys:
         await self._clients(current, report)
         await self._jobs(current, report)
         await self._idempotency(current, report)
+        await self._actions(current, report)
         log.info(
             "rekey_done",
             key=current,
@@ -57,6 +66,7 @@ class ReencryptOldKeys:
             oauth_clients=report.oauth_clients,
             jobs=report.jobs,
             idempotency=report.idempotency,
+            actions=report.actions,
             left=report.left,
         )
         return report
@@ -141,6 +151,29 @@ class ReencryptOldKeys:
                         continue
                     await uow.maintenance.replace_job_sealed(job.id, sealed)
                     report.jobs += 1
+                await uow.commit()
+
+    async def _actions(self, current: str, report: RekeyReport) -> None:
+        after: UUID | None = None
+        while True:
+            async with self._uow_factory() as uow:
+                rows = await uow.maintenance.actions_not_key(current, after, self._batch)
+                if not rows:
+                    return
+                for rec in rows:
+                    after = rec.id
+                    try:
+                        args = self._reseal(rec.args, aad_action_args(rec.id, rec.user_id))
+                        result = (
+                            self._reseal(rec.result, aad_action_result(rec.id, rec.user_id))
+                            if rec.result
+                            else None
+                        )
+                    except DecryptError:
+                        report.left += 1
+                        continue
+                    await uow.maintenance.replace_action_sealed(rec.id, args, result)
+                    report.actions += 1
                 await uow.commit()
 
     async def _idempotency(self, current: str, report: RekeyReport) -> None:

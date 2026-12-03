@@ -50,3 +50,48 @@ def test_the_events_contract_covers_every_produced_and_consumed_event() -> None:
             assert {"event_type", "schema_version", "event_id", "occurred_at", "producer"} <= set(
                 schema["properties"]
             )
+
+
+def test_the_public_contract_lists_the_gateway_routes_and_the_action_card_has_no_arguments() -> (
+    None
+):
+    spec = json.loads((ROOT / "contracts" / "public-api.openapi.json").read_text(encoding="utf-8"))
+    assert set(spec["paths"]) == {
+        "/connectors/v1/apps", "/connectors/v1/connections", "/connectors/v1/connections/{connection_id}",
+        "/connectors/v1/apps/{app_id}/connect", "/connectors/v1/connections/{connection_id}/reconnect",
+        "/connectors/v1/actions/{action_id}", "/connectors/v1/actions/{action_id}/approve",
+        "/connectors/v1/actions/{action_id}/deny",
+    }  # fmt: skip
+    card = spec["components"]["schemas"]["ActionOut"]["properties"]
+    assert {
+        "id",
+        "status",
+        "app_id",
+        "app_name",
+        "icon",
+        "tool",
+        "summary",
+        "created_at",
+        "expires_at",
+    } <= set(card)
+    assert {"result_url", "result_excerpt", "error_code", "decided_at"} <= set(card)
+    assert not {"args", "arguments", "result", "params"} & set(
+        card
+    )  # the arguments never travel to the card
+    app = spec["components"]["schemas"]["AppOut"]["properties"]
+    assert {"description", "icon", "manage_url", "revoke_at_app"} <= set(app)
+
+
+def test_the_internal_call_answers_ok_or_confirmation_required() -> None:
+    spec = json.loads(
+        (ROOT / "contracts" / "internal-api.openapi.json").read_text(encoding="utf-8")
+    )
+    schemas = spec["components"]["schemas"]
+    assert {"status", "action_id", "app_id", "tool", "summary", "expires_at"} <= set(
+        schemas["CallToolConfirm"]["properties"]
+    )
+    response = spec["paths"]["/internal/v1/tools/call"]["post"]["responses"]["200"]["content"][
+        "application/json"
+    ]["schema"]
+    refs = {item["$ref"].rsplit("/", 1)[-1] for item in response["anyOf"]}
+    assert refs == {"CallToolOk", "CallToolConfirm"}

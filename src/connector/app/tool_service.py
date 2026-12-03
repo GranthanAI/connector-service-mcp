@@ -10,13 +10,15 @@ CallTool: ten steps, inside a total budget of TOOL_CALL_DEADLINE_S (12 s) that e
 
 import asyncio
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 import structlog
 
+from connector.app.actions import CallToolConfirm, CreatePendingAction, WriteCounter
 from connector.app.convert import domain_connection
 from connector.app.deleted_users import DeletedUsers
 from connector.app.plan_gate import PlanGate
@@ -40,6 +42,7 @@ from connector.app.records import (
     ToolCallRecord,
 )
 from connector.app.token_service import TokenService
+from connector.domain.calendar import seconds_until_ist_midnight
 from connector.domain.catalog import AdapterKind, AppSpec, Catalog, Risk
 from connector.domain.connection import ConnStatus
 from connector.domain.errors import (
@@ -54,8 +57,10 @@ from connector.domain.errors import (
     ToolFailed,
     ToolNotAllowed,
     ToolSchemaTooLarge,
+    WriteLimitReached,
+    WriteNotInPlan,
 )
-from connector.domain.limits import PlanLimits, pick_usable_connections
+from connector.domain.limits import PlanLimits, can_write, pick_usable_connections
 from connector.domain.policy import Decision, decide_call
 from connector.domain.results import flatten_content, truncate_text
 from connector.domain.schemas import trim_schema, validate_args
@@ -186,13 +191,16 @@ class ListUserTools:
         usable = pick_usable_connections(limits, [domain_connection(c) for c in active.values()])
         conns = [active[c.id] for c in usable]
 
-        results = await asyncio.gather(*(self._for_connection(c) for c in conns))
+        writes = can_write(limits)
+        results = await asyncio.gather(*(self._for_connection(c, writes) for c in conns))
         by_app = {c.app_id: tools for c, tools in zip(conns, results, strict=True)}
         ordered = self._order(by_app)[: self._max_tools]
         await self._cache.set_user_tools(user_id, ordered, USER_LIST_TTL_S, generation=generation)
         return ordered
 
-    async def _for_connection(self, conn: ConnectionRecord) -> list[ExposedTool]:
+    async def _for_connection(
+        self, conn: ConnectionRecord, writes: bool = False
+    ) -> list[ExposedTool]:
         app = self._catalog.apps.get(conn.app_id)
         if app is None or not app.enabled:
             return []
@@ -203,9 +211,11 @@ class ListUserTools:
             code = exc.code if isinstance(exc, ConnectorError) else "TIMEOUT"
             log.warning("tools_list_failed", app_id=app.app_id, code=code)
             return []
-        return self._expose(app, remote)
+        return self._expose(app, remote, writes)
 
-    def _expose(self, app: AppSpec, remote: list[RemoteTool]) -> list[ExposedTool]:
+    def _expose(
+        self, app: AppSpec, remote: list[RemoteTool], writes: bool = False
+    ) -> list[ExposedTool]:
         offered = {t.name: t for t in remote}
         exposed: list[ExposedTool] = []
         for (
@@ -213,7 +223,9 @@ class ListUserTools:
             spec,
         ) in app.tools.items():  # catalogue order; the server's extra tools are never looked at
             tool = offered.get(name)
-            if tool is None or spec.risk is not Risk.READ:  # write tools stay hidden until Phase 9
+            if tool is None or (
+                spec.risk is Risk.WRITE and not writes
+            ):  # write tools only for plans that allow them
                 continue
             try:
                 parameters = trim_schema(dict(tool.input_schema))
@@ -261,6 +273,8 @@ class CallTool:
         ids: IdGenerator,
         deleted_users: DeletedUsers,
         *,
+        create_action: CreatePendingAction,
+        counter: WriteCounter,
         result_max_chars: int,
         deadline_s: float,
         mcp_timeout_s: float,
@@ -283,8 +297,28 @@ class CallTool:
         self._result_max = result_max_chars
         self._deadline_s = deadline_s
         self._mcp_timeout_s = mcp_timeout_s
+        self._create_action = create_action
+        self._counter = counter
 
-    async def __call__(self, cmd: CallToolCommand) -> CallToolOk:
+    @property
+    def result_max(self) -> int:
+        return self._result_max
+
+    def now(self) -> float:
+        return time.monotonic()
+
+    @asynccontextmanager
+    async def admission(self, user_id: UUID) -> AsyncIterator[None]:
+        """The per-user rate limit and in-flight cap every tool call goes through (also the one approved write call)."""
+        decision = await self._rate_limiter.take("tool_calls_user", str(user_id))
+        if not decision.allowed:
+            raise RateLimited("too many tool calls", retry_after=decision.retry_after_s)
+        async with self._concurrency.slot(self._calls_key(user_id), CALLS_IN_FLIGHT, 20_000) as got:
+            if not got:
+                raise RateLimited("too many tool calls at once", retry_after=1)
+            yield
+
+    async def __call__(self, cmd: CallToolCommand) -> CallToolOk | CallToolConfirm:
         started = time.monotonic()
         status, risk = "INTERNAL", "read"
         app_id, conn_id = "", None
@@ -296,15 +330,18 @@ class CallTool:
             app = self._catalog.app(app_id)
             spec = app.tools[remote]
             risk = spec.risk.value
-            if spec.risk is not Risk.READ or not app.enabled:
-                raise ToolNotAllowed(
-                    "this tool is not available"
-                )  # write tools arrive with Phase 9
+            if not app.enabled:
+                raise ToolNotAllowed("this tool is not available")
+            is_write = spec.risk is Risk.WRITE
             conn = await self._connection(cmd.user_id, app_id)
             conn_id = conn.id
             limits = await self._plan_gate.for_calls(cmd.user_id)
             await self._check_usable(cmd.user_id, conn, limits)
-            await self._validate(conn, app, remote, cmd.args, started)
+            if is_write and not can_write(limits):
+                raise WriteNotInPlan("your plan does not include actions in connected apps")
+            # what the catalogue forces is part of the arguments the user will approve (and validated with them)
+            args = {**cmd.args, **spec.forced_args} if is_write else dict(cmd.args)
+            await self.validate(conn, app, remote, args, started)
 
             decision = await self._rate_limiter.take("tool_calls_user", str(cmd.user_id))
             if not decision.allowed:
@@ -314,10 +351,29 @@ class CallTool:
             ) as got:
                 if not got:
                     raise RateLimited("too many tool calls at once", retry_after=1)
+                if is_write:
+                    verdict, reason = decide_call(
+                        spec, limits, await self._counter.used_today(cmd.user_id)
+                    )
+                    if verdict is Decision.REFUSE:
+                        if reason == "WRITE_LIMIT_REACHED":
+                            raise WriteLimitReached(
+                                "today's limit for actions in connected apps is used up",
+                                retry_after=seconds_until_ist_midnight(self._clock.now()),
+                            )
+                        raise WriteNotInPlan("your plan does not include actions in connected apps")
+                    action = await self._create_action(
+                        user_id=cmd.user_id, conn=conn, exposed_tool=cmd.tool, spec=spec, args=args,
+                        request_message_id=cmd.request_message_id, conversation_id=cmd.conversation_id,
+                    )  # fmt: skip
+                    status = "confirmation_required"  # nothing has happened at the app
+                    return CallToolConfirm(
+                        action.id, app_id, cmd.tool, action.summary, action.expires_at
+                    )
                 verdict, reason = decide_call(spec, limits, 0)
                 if verdict is not Decision.RUN:
                     raise ToolNotAllowed(reason or "this tool is not available")
-                result = await self._call(conn, app, remote, cmd.args, started)
+                result = await self.call_remote(conn, app, remote, args, started)
 
             if result.is_error:  # the app is up; the call itself failed. Not a breaker failure.
                 text = flatten_content(result.parts)[:ERROR_TEXT_MAX]
@@ -379,7 +435,7 @@ class CallTool:
         if conn.id not in {c.id for c in pick_usable_connections(limits, active)}:
             raise ConnectorLimit("this connection is over your plan's limit")
 
-    async def _validate(
+    async def validate(
         self,
         conn: ConnectionRecord,
         app: AppSpec,
@@ -396,13 +452,14 @@ class CallTool:
         if problems:
             raise InvalidArgs("; ".join(problems))  # field paths only, never values
 
-    async def _call(
+    async def call_remote(
         self,
         conn: ConnectionRecord,
         app: AppSpec,
         remote: str,
         args: Mapping[str, Any],
         started: float,
+        purpose: str = "read",
     ) -> RemoteResult:
         adapter = self._adapters[app.adapter]
         async with asyncio.timeout(self._left(started)):
@@ -410,7 +467,7 @@ class CallTool:
         try:
             timeout = min(self._mcp_timeout_s, self._left(started))
             return await self._guard.run(
-                app.app_id, lambda: adapter.call_tool(app, token, remote, args, timeout)
+                app.app_id, lambda: adapter.call_tool(app, token, remote, args, timeout, purpose)
             )
         except AppAuthError:
             # The app rejected the token we thought was fine: refresh once and retry once; a second 401 is final.
@@ -419,7 +476,8 @@ class CallTool:
             try:
                 timeout = min(self._mcp_timeout_s, self._left(started))
                 return await self._guard.run(
-                    app.app_id, lambda: adapter.call_tool(app, token, remote, args, timeout)
+                    app.app_id,
+                    lambda: adapter.call_tool(app, token, remote, args, timeout, purpose),
                 )
             except AppAuthError:
                 await self._tokens.mark_needs_reauth(conn, "second_401")

@@ -345,3 +345,33 @@ async def test_a_crash_midway_is_finished_by_the_redelivery_without_repeating_wo
         assert (
             len([p for p in mine if p["user_id"] == str(user)]) == 3
         )  # one event per connection, none twice
+
+
+async def _make_action(env: McpEnv, user: UUID, conn: UUID, message: str):  # type: ignore[no-untyped-def]
+    async with SqlUnitOfWork(env.engine) as uow:
+        rec = await uow.connections.get(conn)
+    assert rec is not None
+    return await env.container.create_action(
+        user_id=user, conn=rec, exposed_tool="notion__create_page",
+        spec=env.container.catalog.app("notion").tools["create_page"],
+        args={"title": "t", "allow_async": False}, request_message_id=message, conversation_id=None,
+    )  # fmt: skip
+
+
+async def test_a_purge_deletes_the_users_pending_actions_and_nobody_elses(
+    app_engine: AsyncEngine, valkey_box: infra.ValkeySandbox
+) -> None:
+    async with mcp_env(app_engine, valkey_box) as env:
+        user, other = uuid4(), uuid4()
+        conn = await env.add_connection(user, "notion")
+        other_conn = await env.add_connection(other, "notion")
+        mine = [
+            await _make_action(env, user, conn, "m-1"),
+            await _make_action(env, user, conn, "m-2"),
+        ]
+        theirs = await _make_action(env, other, other_conn, "m-3")
+        result = await env.container.purge_user(user, "event-act-1")
+        assert result.actions == 2
+        async with SqlUnitOfWork(env.engine) as uow:
+            assert [await uow.actions.get(a.id) for a in mine] == [None, None]
+            assert await uow.actions.get(theirs.id) is not None

@@ -71,7 +71,12 @@ def render(exc: ConnectorError) -> JSONResponse:
         log.error("hidden_error", error=type(exc).__name__, code=exc.code)
         return internal_error_response()
     retry = _retry_after(exc) if exc.retryable else None
-    return problem_response(exc.code, exc.http_status, exc.detail, retry_after=retry)
+    shown = {
+        k: str(v) for k, v in exc.extra.items() if k == "action_id"
+    }  # the one extra a caller may need (the first action)
+    return problem_response(
+        exc.code, exc.http_status, exc.detail, retry_after=retry, extra=shown or None
+    )
 
 
 _LOC = re.compile(r"[^A-Za-z0-9_.\[\]-]")

@@ -55,6 +55,7 @@ async def run() -> int:
             Recurring("rekey", daily_at="03:00 IST"),
             Recurring("idempotency_gc", every=timedelta(hours=1)),
             Recurring("table_counts", every=timedelta(days=7)),
+            Recurring("expire_actions", every=timedelta(minutes=1)),
         ],
         max_attempts=lambda kind: MAX_ATTEMPTS.get(kind, 10),
     )

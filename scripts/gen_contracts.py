@@ -14,6 +14,10 @@ from connector.adapters.kafka.schemas import event_json_schemas
 from connector.api.internal.ping import router as ping_router
 from connector.api.internal.tools import router as tools_router
 from connector.api.internal.users import router as users_router
+from connector.api.public.actions import router as actions_router
+from connector.api.public.apps import router as apps_router
+from connector.api.public.connect import router as connect_router
+from connector.api.public.connections import router as connections_router
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACTS = ROOT / "contracts"
@@ -31,6 +35,18 @@ def internal_openapi() -> dict[str, Any]:
     return spec
 
 
+def public_openapi() -> dict[str, Any]:
+    """The /connectors/v1 routes the gateway forwards (what the frontend reads). The OAuth callback is not listed on purpose."""
+    from fastapi import FastAPI
+
+    app = FastAPI(title="connector-service public API (behind api-gateway)", version="1")
+    for router in (apps_router, connections_router, connect_router, actions_router):
+        app.include_router(router, prefix="/connectors/v1")
+    spec: dict[str, Any] = app.openapi()
+    spec["paths"] = {p: v for p, v in spec["paths"].items() if p.startswith("/connectors/v1/")}
+    return spec
+
+
 def render(obj: Any) -> str:
     return json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
@@ -38,6 +54,7 @@ def render(obj: Any) -> str:
 def expected() -> dict[str, str]:
     return {
         "internal-api.openapi.json": render(internal_openapi()),
+        "public-api.openapi.json": render(public_openapi()),
         "events.schema.json": render(event_json_schemas()),
     }
 

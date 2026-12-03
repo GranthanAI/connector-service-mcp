@@ -18,6 +18,7 @@ from connector.api.middleware.body_limit import BodyLimitMiddleware
 from connector.api.middleware.correlation import CorrelationMiddleware
 from connector.api.middleware.gateway_auth import GatewayAuthMiddleware, parse_secrets
 from connector.api.middleware.service_auth import ServiceAuthMiddleware, parse_tokens
+from connector.api.public.actions import router as actions_router
 from connector.api.public.apps import router as apps_router
 from connector.api.public.connect import router as connect_router
 from connector.api.public.connections import router as connections_router
@@ -45,6 +46,7 @@ def create_app(container: Container) -> FastAPI:
     app.include_router(connections_router, prefix="/connectors/v1")
     app.include_router(connect_router, prefix="/connectors/v1")
     app.include_router(callback_router, prefix="/connectors/v1")
+    app.include_router(actions_router, prefix="/connectors/v1")
     app.include_router(ping_router, prefix="/internal")
     app.include_router(tools_router, prefix="/internal/v1")
     app.include_router(users_router, prefix="/internal/v1")

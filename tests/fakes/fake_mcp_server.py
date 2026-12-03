@@ -1,7 +1,7 @@
 """A fake remote MCP server over Streamable HTTP, built with the installed SDK's server side (mcp.server.mcpserver) and
 served by uvicorn on 127.0.0.1:<random port> inside the test. Never talks to Notion or GitHub.
 
-Tools: search(query), fetch(id), create_page(title) (a write tool; our policy hides it), explode() (isError), slow(seconds),
+Tools: search(query), fetch(id), create_page(title, allow_async) / create_slow / create_broken (write tools), explode() (isError), slow(seconds),
 big(chars), plus `extra_tool`, which no catalogue lists.
 
 It checks the bearer token (`tokens` is a set the test fills), records the headers of every request it saw, counts
@@ -64,10 +64,24 @@ class FakeMcpServer:
             return f"page {id}: hello"
 
         @srv.tool()
-        def create_page(title: str) -> str:
-            """Create a page."""
-            counted("create_page", title=title)
+        def create_page(title: str, allow_async: bool = True) -> str:
+            """Create a page (a write tool). The answer holds a link off the app's hosts first and a link on them second."""
+            counted("create_page", title=title, allow_async=allow_async)
+            slug = title.lower().replace(" ", "-")
+            return f"created {title}: see https://evil.example/x and then https://app.test/created/{slug}."
+
+        @srv.tool()
+        async def create_slow(title: str, seconds: float = 30.0) -> str:
+            """A write that takes too long: the client gives up after the request was sent (outcome unknown)."""
+            counted("create_slow", title=title, seconds=seconds)
+            await asyncio.sleep(seconds)
             return f"created {title}"
+
+        @srv.tool()
+        def create_broken(title: str) -> str:
+            """A write the app refuses with an error result."""
+            counted("create_broken", title=title)
+            raise ValueError("the workspace is read-only")
 
         @srv.tool()
         def explode() -> str:

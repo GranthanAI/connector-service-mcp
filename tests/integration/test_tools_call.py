@@ -68,7 +68,6 @@ async def test_names_that_are_not_allowed_never_reach_the_app(
             "notion__extra_tool",
             "notion__nope",
             "other__search",
-            "notion__create_page",
             "search",
             "notion__",
         ):
@@ -77,7 +76,11 @@ async def test_names_that_are_not_allowed_never_reach_the_app(
             if r.status_code == 403:
                 assert r.json()["code"] == "TOOL_NOT_ALLOWED", tool
         assert env.server.calls == {}  # nothing was called on the app
-        assert {row.status for row in env.audit.rows} <= {"TOOL_NOT_ALLOWED"}
+        assert {row.status for row in env.audit.rows} <= {"TOOL_NOT_ALLOWED", "WRITE_NOT_IN_PLAN"}
+        # a write tool on a plan without writes is refused at planning, with its own code, and still never reaches the app
+        r = await env.call(user, "notion__create_page", {"title": "x"})
+        assert r.status_code == 403 and r.json()["code"] == "WRITE_NOT_IN_PLAN"
+        assert env.server.calls == {}
 
 
 async def test_not_connected_and_needs_reauth(
