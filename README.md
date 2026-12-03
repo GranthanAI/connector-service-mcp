@@ -96,6 +96,26 @@ adapters implement the ports; wiring.py is the only place that knows which adapt
 - **Kafka**: consumes `user.deleted`; produces `connector.connected`, `.disconnected`, `.needs_reauth`, `.tool.called`,
   `.action.decided` and `connector.dlq`.
 
+## Running through the ngrok tunnel
+
+The frontend has a tunnel mode (`npm run dev:tunnel` and `npm run tunnel` in granthan-frontend): the browser uses
+`https://<your-ngrok-domain>` and the dev server forwards `/api` to the gateway on 8080. Claim a free static ngrok domain and
+always start the tunnel with it, so the Google and GitHub settings do not change on every restart.
+
+`uv run python -m scripts.oauth_env tunnel <ngrok-domain>` prints the connector `.env` lines (`FRONTEND_URL`, `PUBLIC_BASE_URL`,
+`OAUTH_CALLBACK_URL`, `OAUTH_EXTRA_REDIRECT_URIS`) and, as comments, the GitHub callback, the Google origin to add, and a
+warning if Notion's registered client lacks one of the redirect URIs. `local` and `prod <domain> [--api-domain <d>]` print the
+other two sets. It prints URLs only and changes nothing: copy the lines into `.env` yourself.
+
+- **A GitHub OAuth app has one callback.** Local, tunnel and production each need their own GitHub app; swap
+  `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `OAUTH_CALLBACK_URL` together.
+- **Decide the ngrok domain before registering Notion.** A registered client keeps the redirect URIs it was registered with;
+  adding one later means registering a new client (old connections keep the old one). `oauth_env local --tunnel-domain <d>`
+  lists every URL to register once.
+- Through the tunnel, connect from the Settings page (through the gateway), not `dev_connect` (which calls 8011 directly).
+- Stop the tunnel when you are not testing, and never use it or dev secrets in production (`ENV=prod` refuses http, localhost,
+  ngrok and `*.local` URLs).
+
 ## Deployment
 
 `deploy/compose.snippet.yml` holds the three services for the platform's compose file (`granthan-platform`, a separate
