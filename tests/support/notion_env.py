@@ -31,7 +31,7 @@ from tests.support.containers import GATEWAY_SECRET, make_container, make_settin
 
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 CIPHER = AesGcmCipher.from_config("t1:" + "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=")
-FRONTEND = "http://127.0.0.1:5173"
+FRONTEND = "http://127.0.0.1:3000"
 CALLBACK = "http://127.0.0.1:8011/connectors/v1/oauth/callback"
 GATEWAY_CALLBACK = "http://127.0.0.1:8080/api/v1/connectors/oauth/callback"
 

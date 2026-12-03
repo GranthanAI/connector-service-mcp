@@ -19,7 +19,7 @@ DEV_GATEWAY_SECRET = "dev-gateway-secret"
 DEV_INTERNAL_TOKENS = "llm:dev-llm-connector-token,admin:dev-admin-token"
 DEV_BILLING_TOKEN = "dev-billing-token"
 DEV_PUBLIC_BASE_URL = "http://127.0.0.1:8080"
-DEV_FRONTEND_URL = "http://127.0.0.1:5173"
+DEV_FRONTEND_URL = "http://127.0.0.1:3000"
 _KEY_ID = re.compile(r"^[a-z0-9]{1,8}$")
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
 

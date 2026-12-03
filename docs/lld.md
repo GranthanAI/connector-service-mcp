@@ -1371,7 +1371,7 @@ Liveness `/healthz`, readiness `/readyz` (Postgres, Valkey; Kafka only for the w
 | `PUBLIC_BASE_URL` | `http://127.0.0.1:8080` | https, not localhost |
 | `OAUTH_CALLBACK_URL` | empty = `{PUBLIC_BASE_URL}/api/v1/connectors/oauth/callback` | https, not localhost |
 | `OAUTH_EXTRA_REDIRECT_URIS` | empty | — (extra redirect URIs registered with a dynamically registered client) |
-| `FRONTEND_URL` | `http://localhost:5173` | https |
+| `FRONTEND_URL` | `http://127.0.0.1:3000` | https |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | empty (GitHub disabled when empty) | Required if GitHub is enabled |
 | `NOTION_CLIENT_ID` / `NOTION_CLIENT_SECRET` | empty (DCR used) | Only if the DCR fallback is chosen |
 | `BILLING_GRPC_TARGET` / `CONN_BILLING_TOKEN` | `127.0.0.1:50061` / dev | Required |

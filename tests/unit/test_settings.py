@@ -40,7 +40,7 @@ def test_dev_defaults_boot_in_dev() -> None:
     assert s.VALKEY_URL == "redis://127.0.0.1:6379/3"
     assert s.KAFKA_BOOTSTRAP_SERVERS == "127.0.0.1:9092"
     assert s.PUBLIC_BASE_URL == "http://127.0.0.1:8080"
-    assert s.FRONTEND_URL == "http://127.0.0.1:5173"
+    assert s.FRONTEND_URL == "http://127.0.0.1:3000"
     assert s.BILLING_GRPC_TARGET == "127.0.0.1:50061"
     assert not s.is_production
 

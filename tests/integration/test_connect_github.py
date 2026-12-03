@@ -39,7 +39,7 @@ from tests.support.containers import CALLBACK_URL, GATEWAY_SECRET, make_containe
 
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 CIPHER = AesGcmCipher.from_config("t1:" + "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=")
-FRONTEND = "http://127.0.0.1:5173"
+FRONTEND = "http://127.0.0.1:3000"
 
 
 class Env:

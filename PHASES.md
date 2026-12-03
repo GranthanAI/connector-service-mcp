@@ -200,7 +200,7 @@ Envelope: `event_type`, `schema_version: "1.0"`, `event_id` (UUIDv7), `occurred_
   - Add the five import-linter contracts from LLD section 2 to `pyproject.toml`.
   - mypy `--strict` for `src/connector`, except `connector.gen.*`.
 - **P0c: Settings, logging, clock and ids.**
-  - `settings.py`: every setting in LLD section 16, with these dev values: `SERVICE_PORT=8011`, `DATABASE_URL=postgresql+asyncpg://postgres:1234@127.0.0.1:5433/connector_db` (confirm the port against `../docker-compose.yml`), `VALKEY_URL=redis://127.0.0.1:6379/3`, `KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9092`, `PUBLIC_BASE_URL=http://127.0.0.1:8080`, `FRONTEND_URL=http://127.0.0.1:5173`, `BILLING_GRPC_TARGET=127.0.0.1:50061`.
+  - `settings.py`: every setting in LLD section 16, with these dev values: `SERVICE_PORT=8011`, `DATABASE_URL=postgresql+asyncpg://postgres:1234@127.0.0.1:5433/connector_db` (confirm the port against `../docker-compose.yml`), `VALKEY_URL=redis://127.0.0.1:6379/3`, `KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9092`, `PUBLIC_BASE_URL=http://127.0.0.1:8080`, `FRONTEND_URL=http://127.0.0.1:3000`, `BILLING_GRPC_TARGET=127.0.0.1:50061`.
   - `validate_production()` collects every problem and refuses to start when `ENV=prod` (rules in LLD section 16).
   - `observability.py`: structlog JSON with `correlation_id`; Prometheus registry. Define the metrics from LLD section 15 now, so later phases only use them.
   - `redaction.py`: the log processor from LLD section 14.
