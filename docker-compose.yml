@@ -10,6 +10,7 @@ x-connector: &connector
     VALKEY_URL: ${DOCKER_VALKEY_URL:-redis://graphgpt-redis:6379/3}
     KAFKA_BOOTSTRAP_SERVERS: ${DOCKER_KAFKA_BOOTSTRAP_SERVERS:-graphgpt-kafka:9092}
     BILLING_GRPC_TARGET: ${DOCKER_BILLING_GRPC_TARGET:-host.docker.internal:50061}
+    WORKER_HEALTH_HOST: 0.0.0.0 # the worker's health port (8012): reachable on graphgpt-net only, never published on the host
   extra_hosts:
     - "host.docker.internal:host-gateway" # Linux; Docker Desktop provides the name already
   networks:
@@ -32,8 +33,6 @@ services:
     <<: *connector
     container_name: connector-worker
     command: ["python", "-m", "connector.main_worker"]
-    environment:
-      WORKER_HEALTH_HOST: 0.0.0.0 # the health port (8012) is reachable on graphgpt-net only; it is never published on the host
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8012/readyz', timeout=3).status == 200 else 1)"]
       interval: 10s
