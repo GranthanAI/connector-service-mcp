@@ -21,11 +21,25 @@ services:
     container_name: connector-api
     ports:
       - "127.0.0.1:8011:8011"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8011/readyz', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
 
   connector-worker:
     <<: *connector
     container_name: connector-worker
     command: ["python", "-m", "connector.main_worker"]
+    environment:
+      WORKER_HEALTH_HOST: 0.0.0.0 # the health port (8012) is reachable on graphgpt-net only; it is never published on the host
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8012/readyz', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 25s
 
 networks:
   graphgpt-net:

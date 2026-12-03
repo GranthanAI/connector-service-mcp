@@ -62,7 +62,10 @@ testpaths = ["tests"]
 timeout = 60
 timeout_method = "thread"
 pythonpath = ["src", "."]
-markers = ["live: talks to real apps with real accounts; skipped by default (owner runs it)"]
+markers = [
+  "live: talks to real apps with real accounts; skipped by default (owner runs it)",
+  "smoke: boots the real API and worker as subprocesses (slow); run once per phase and in CI",
+]
 addopts = "-m 'not live'"
 
 [tool.ruff]

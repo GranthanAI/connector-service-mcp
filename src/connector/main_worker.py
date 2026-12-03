@@ -65,6 +65,8 @@ async def run() -> int:
         bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS,
         producer=container.producer,
         group_id=settings.KAFKA_USER_CONSUMER_GROUP,
+        topic=settings.KAFKA_USER_DELETED_TOPIC,
+        dlq_topic=settings.KAFKA_DLQ_TOPIC,
     )
 
     health = WorkerHealth(
@@ -80,7 +82,10 @@ async def run() -> int:
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
-    for sig in (signal.SIGINT, signal.SIGTERM):
+    stop_signals = [signal.SIGINT, signal.SIGTERM]
+    if hasattr(signal, "SIGBREAK"):  # Windows: Ctrl+Break, and CTRL_BREAK_EVENT sent to a process group
+        stop_signals.append(signal.SIGBREAK)
+    for sig in stop_signals:
         try:
             loop.add_signal_handler(sig, stop.set)
         except NotImplementedError:  # Windows event loops have no add_signal_handler

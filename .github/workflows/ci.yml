@@ -1,0 +1,78 @@
+name: ci
+on: [push, pull_request]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv sync --frozen --python 3.12
+      - name: Lint, types and import rules
+        run: make lint
+      - name: Unit, property and contract tests
+        run: uv run python -m pytest tests/unit tests/contract -q
+      - name: Contracts are current
+        run: |
+          make contracts
+          git diff --exit-code contracts/
+      - name: billing.proto matches billing-service (only when that repo is checked out next to this one)
+        run: make proto-check
+      - name: Dependency audit (report only for now)
+        run: uvx pip-audit --desc || echo "pip-audit reported findings (not failing the build yet)"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Image builds for amd64 and arm64 (not pushed)
+        run: docker buildx build --platform linux/amd64,linux/arm64 -t connector-service:ci .
+
+  integration:
+    runs-on: ubuntu-latest
+    # CI is the one place that starts its own Postgres, Valkey-compatible Redis and Kafka (locally the tests use the
+    # shared dev services). The ports and the postgres password are what tests/support/infra.py and the Kafka tests
+    # expect by default, so nothing needs configuring.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: "1234"
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 20
+      kafka:
+        image: apache/kafka:3.8.0
+        ports: ["9092:9092"]
+        env:
+          KAFKA_NODE_ID: "1"
+          KAFKA_PROCESS_ROLES: broker,controller
+          KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://127.0.0.1:9092
+          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@127.0.0.1:9093
+          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+          KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+          KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+          KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv sync --frozen --python 3.12
+      - name: Wait for Kafka
+        run: |
+          for i in $(seq 1 60); do
+            (echo > /dev/tcp/127.0.0.1/9092) 2>/dev/null && exit 0
+            sleep 2
+          done
+          echo "Kafka did not come up"; exit 1
+      - name: Integration tests, one file at a time (each uses its own throwaway database, key prefix and topics)
+        run: |
+          set -e
+          for f in tests/integration/test_*.py; do
+            echo "== $f"
+            uv run python -m pytest "$f" -q -p no:cacheprovider
+          done

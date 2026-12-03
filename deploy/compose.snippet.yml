@@ -1,0 +1,64 @@
+# connector-service for the granthan-platform compose file (copy these services in; this repo does not own that file).
+#
+# Needs from the platform (see README "Deployment"):
+#   - Postgres with the database `connector_db` and the roles connector_migrator (DDL) and connector_app (DML), made from
+#     deploy/sql/roles.sql with REAL passwords;
+#   - Valkey/Redis, Kafka (topics: scripts/topics.txt), billing-service gRPC, and the api-gateway route for
+#     /api/v1/connectors/* (including the public OAuth callback);
+#   - ./connector.env next to the compose file, with the secrets listed in the README (never committed).
+# The image is the repo's Dockerfile: one image, three commands.
+
+x-connector: &connector
+  image: ${CONNECTOR_IMAGE:-granthanai/connector-service:latest}
+  env_file: [./connector.env]
+  user: "10001:10001"
+  read_only: true # nothing is written outside /tmp
+  tmpfs:
+    - /tmp:uid=10001,gid=10001,mode=1777,size=64m # the Prometheus multiprocess directory lives here
+  mem_limit: 256m
+  restart: unless-stopped
+  networks: [platform]
+
+services:
+  # One-off: applies Alembic migrations as the DDL role, then exits. restart "no": a failed migration must stop the rollout.
+  connector-migrate:
+    <<: *connector
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    environment:
+      MIGRATION_DATABASE_URL: ${CONNECTOR_MIGRATION_DATABASE_URL:?set the connector_migrator URL}
+
+  connector-api:
+    <<: *connector
+    depends_on:
+      connector-migrate:
+        condition: service_completed_successfully
+    expose: ["8011"] # internal only: the gateway (public routes) and llm-service (/internal) reach it on the platform network
+    environment:
+      WEB_CONCURRENCY: "1" # 256 MB is for one uvicorn process
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8011/readyz', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+
+  connector-worker:
+    <<: *connector
+    command: ["python", "-m", "connector.main_worker"]
+    depends_on:
+      connector-migrate:
+        condition: service_completed_successfully
+    expose: ["8012"] # the worker's /healthz /readyz /metrics: platform network only
+    environment:
+      WORKER_HEALTH_HOST: 0.0.0.0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8012/readyz', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
+
+networks:
+  platform:
+    external: true

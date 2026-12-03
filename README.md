@@ -96,6 +96,30 @@ adapters implement the ports; wiring.py is the only place that knows which adapt
 - **Kafka**: consumes `user.deleted`; produces `connector.connected`, `.disconnected`, `.needs_reauth`, `.tool.called`,
   `.action.decided` and `connector.dlq`.
 
+## Deployment
+
+`deploy/compose.snippet.yml` holds the three services for the platform's compose file (`granthan-platform`, a separate
+repo): `connector-migrate` (one-off `alembic upgrade head` as the DDL role; the API and worker wait for it),
+`connector-api` (port 8011, internal only) and `connector-worker` (health port 8012, internal only). Each has a health
+check on `/readyz`, 256 MB of memory, user 10001 and a read-only root filesystem with a tmpfs on `/tmp`. The same image
+runs all three (`docker build .`); CI builds it for amd64 and arm64.
+
+What the platform has to provide:
+
+| What | Detail |
+| --- | --- |
+| Postgres | The database `connector_db` and two roles from `deploy/sql/roles.sql`, with **real passwords**: `connector_migrator` (DDL, used only by `connector-migrate`) and `connector_app` (DML only, used by the API and worker) |
+| Valkey / Redis, Kafka | Valkey for caches, locks and rate limits; Kafka with the topics in `scripts/topics.txt` (`make topics`); the worker consumes `user.deleted` and produces the `connector.*` topics |
+| billing-service | `BILLING_GRPC_TARGET` and a token listed in billing's `SERVICE_TOKEN_KEYS` as `CONN_BILLING_TOKEN` |
+| api-gateway | The route `/api/v1/connectors/*` to `connector-api:8011/connectors/v1/*`, **including the public OAuth callback** (no session; the service trusts only its one-time `state`) |
+| llm-service | `CONNECTOR_SERVICE_TOKEN` = the `llm:` entry of `INTERNAL_SERVICE_TOKENS` |
+| Secrets in `connector.env` | `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `VALKEY_URL`, `KAFKA_BOOTSTRAP_SERVERS`, `CONNECTOR_ENCRYPTION_KEYS` (see `docs/runbook.md` to rotate), `GATEWAY_SHARED_SECRET`, `INTERNAL_SERVICE_TOKENS`, `CONN_BILLING_TOKEN`, `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`, `PUBLIC_BASE_URL`, `FRONTEND_URL`, `OAUTH_CALLBACK_URL` (and `OAUTH_EXTRA_REDIRECT_URIS`), `ENV=prod`, optionally `SENTRY_DSN` |
+| GitHub OAuth app | One **per environment**, with the callback `{PUBLIC_BASE_URL}/api/v1/connectors/oauth/callback` |
+| Notion | No app to create: the service registers itself once (dynamic client registration). Run `uv run python -m scripts.oauth_client register --app notion` once per environment, and again when a redirect URI changes (`docs/runbook.md`) |
+
+With `ENV=prod` the service refuses to start while any setting still has a development value. `GET /readyz` on the API
+needs Postgres; on the worker (8012) it needs Postgres, an assigned Kafka consumer and a recent outbox-relay loop.
+
 ## Configuration
 
 Every setting is in `.env.example` with a comment. With `ENV=prod` the service refuses to start if any setting still
