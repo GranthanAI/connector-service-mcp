@@ -1,6 +1,7 @@
 """GET /connectors/v1/actions/{id}, POST .../approve and .../deny through the gateway auth, on real Postgres and Valkey."""
 
 import asyncio
+import json
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -65,9 +66,10 @@ async def test_get_shows_the_card_and_never_the_arguments(
             "result",
         ):  # result_url / result_excerpt are fine, a raw "result" is not
             assert forbidden not in body, forbidden
-        assert "allow_async" not in r.text and "Secret roadmap" not in r.text.replace(
-            body["summary"], ""
-        )
+        assert "allow_async" not in r.text
+        assert "Secret roadmap" not in json.dumps(
+            {k: v for k, v in body.items() if k != "summary"}
+        )  # only the summary has it
         # the same card for a repeated read; and it needs the gateway secret
         assert (
             await env.client.get(f"/connectors/v1/actions/{action}", headers=gw(user))
