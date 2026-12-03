@@ -259,9 +259,9 @@ The `user.deleted` consumer (idempotent through `processed_events`) runs flow 5 
 
 ### 7. Write actions with approval (phase 9)
 
-1. The analyzer plans a write tool. `tools/call` checks `limits.connector_writes_per_day` (`0` → `WRITE_NOT_IN_PLAN`). Instead of calling the app, it creates a `pending_actions` row: frozen encrypted args, a plain summary built from the catalogue's template (for example "Create a Notion page titled {title} under {parent}"), and a 10-minute expiry.
-2. It returns `{status: confirmation_required, action_id, summary, app}`. llm-service ends the answer with an action block (`type: connector_action`, `action_id`) in the response event; conversation-service stores it like other blocks.
-3. The frontend renders the card. **Allow** → `POST /connectors/actions/{id}/approve` (user must own it, status `pending`, not expired). connector-service runs the stored call (flow 3, steps 2–6) and stores the result. The card polls `GET /connectors/actions/{id}` and shows "Done: open in Notion" or the error.
+1. The analyzer plans a write tool. `tools/call` checks `limits.connector_writes_per_day` (`0` → `WRITE_NOT_IN_PLAN`). Instead of calling the app, it creates a `pending_actions` row: the frozen encrypted args (plus anything the catalogue forces, such as Notion's `allow_async: false`), a plain summary built from the catalogue's template with dotted paths (for example `Create a Notion page "{pages.0.properties.title}"`), and a 10-minute expiry. One pending action per answer: a second write planned for the same message is `ACTION_ALREADY_PENDING`.
+2. It returns `{status: confirmation_required, action_id, app_id, tool, summary, expires_at}`. llm-service appends a fenced block ` ```connectoraction ` holding only `{"action_id": "<uuid>"}` to the end of the answer text, so it is stored with the answer; **conversation-service is unchanged**. The fence carries no summary or arguments, so a fence written by the model or a user shows nothing: an id that is not the viewer's is a 404.
+3. The frontend renders the card from the id alone, loading everything from `GET /connectors/actions/{id}`. **Allow** → `POST /connectors/actions/{id}/approve`. connector-service checks again (user not deleted, connection active, plan allows writes, the day's count under the limit, tool still a write tool, args still valid for the app's schema: `ACTION_STALE`), then runs the stored call once with the **write** headers (GitHub: read-only off, only that one tool) and stores the result. A write that was sent and whose answer was lost is `failed` with `OUTCOME_UNKNOWN` ("check the app") and is never retried. The card polls and shows "Done: open in <App>" (a link on the app's own hosts), or the error.
 4. **Deny** or expiry → `denied`/`expired`; nothing runs.
 5. The answer model never sees the result of an approved action in v1. If the user wants to keep going, they send another message; the result appears to the model only through a later read tool. This keeps the flow to a single turn and avoids a "resume" path in llm-service. It's listed under Open decisions.
 
@@ -318,7 +318,11 @@ Three route groups, with organisation-service's rules: public routes trust `X-Us
 | `WRITE_NOT_IN_PLAN` | 403 | `connector_writes_per_day` is 0 |
 | `RATE_LIMITED` / `APP_RATE_LIMITED` | 429 | Our limit / the app's limit; `retry_after` |
 | `APP_UNAVAILABLE` / `TIMEOUT` | 502 / 504 | App error or no answer in 12 s |
-| `ACTION_EXPIRED`, `ACTION_NOT_PENDING` | 410, 409 | Phase 9 |
+| `ACTION_EXPIRED`, `ACTION_NOT_PENDING` | 410, 409 | The action expired, or was already decided |
+| `ACTION_NOT_FOUND` | 404 | Unknown action, or another user's (the same answer) |
+| `ACTION_ALREADY_PENDING` | 409 | A second write for the same message; the body carries the first `action_id` |
+| `ACTION_STALE` | 409 | The app's tool no longer accepts the arguments the user was shown |
+| `OUTCOME_UNKNOWN` | (action status) | The write was sent and the answer lost: it may have happened at the app |
 | `APP_MISCONFIGURED` | 500 | Discovery pointed outside `allowed_hosts`, or registration failed |
 
 ## Plans
@@ -420,7 +424,7 @@ Ground rules, as in billing-service (see the LLD for the layout): domain is pure
 | 6 | Worker and deletion | `user.deleted` consumer, purge, nightly sweep, audit retention, action expiry job | Deleting a user removes credentials and revokes at both apps; consumer is idempotent on replay |
 | 7 | Gateway and frontend | api-gateway routes and public callback; frontend Settings → Connectors | Through the real gateway, a user connects and disconnects both apps from the browser |
 | 8 | llm-service | Everything in the llm-service table | A chat message "what did I write in Notion about normalisation?" plans `notion__notion-search` and answers with a Notion source; with connector-service stopped, chat still answers without it |
-| 9 | Write actions | Pending actions, approve and deny routes, summaries, `connector_writes_per_day`; llm-service action block; conversation-service block; frontend card | A Pro user approves "create a GitHub issue" and it appears once; a deny or a 10-minute wait runs nothing; a Free user gets `WRITE_NOT_IN_PLAN` |
+| 9 | Write actions | Pending actions, approve and deny routes, summaries, `connector_writes_per_day`; llm-service appends the `connectoraction` fence; frontend card (conversation-service unchanged) | A Pro user approves "create a GitHub issue" and it appears once; a deny or a 10-minute wait runs nothing; a Free user gets `WRITE_NOT_IN_PLAN` |
 | 10 | Hardening | Session pool if needed, metrics and alerts, runbook, Locust: 50 users calling tools at once | p95 of `tools/list` (cached) under 30 ms; no token in any log line during the load test |
 
 Later, on demand: Google Drive with a `native` adapter, `drive.file` and the Google Picker (needs the Google OAuth credentials); Zotero; Google Calendar; organisation admins turning connectors off for members (a policy in organisation-service, passed through billing entitlements); user-added MCP servers (only after an SSRF review); results feeding a second model turn after an approved action.

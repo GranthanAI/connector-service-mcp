@@ -468,7 +468,9 @@ PENDING ──approve──► APPROVED ──run ok──► DONE
    └──now > expires_at──► EXPIRED
 ```
 
-`render_summary(template, args) -> str`: substitutes `{field}` from args, cuts each value to 80 characters, escapes control characters, and never substitutes a field the template doesn't name.
+`render_summary(template, args) -> str`: substitutes `{field}` or a dotted path such as `{pages.0.properties.title}` (dict keys and list indexes) from args, renders `(not set)` for a path that is missing, cuts each value to 80 characters, escapes control characters, and never substitutes a field the template doesn't name.
+
+For a write tool the catalogue may set `forced_args` (merged into the frozen args when the action is created, so the user approves exactly what runs) and the app may set `mcp_write_headers` (sent only for the one approved call; `{tool}` is that write tool). Approval takes a slot of the IST day's write count (`conn:writes:{user}:{yyyymmdd}`, INCR with a database fallback and a seed from the database when the key is missing). A write whose request was sent and whose answer was lost ends `failed` with `OUTCOME_UNKNOWN` and counts as a write; it is never retried.
 
 ### 4.8 Errors (`domain/errors.py`)
 
@@ -578,6 +580,26 @@ class ActionExpired(ConnectorError):
 class ActionNotPending(ConnectorError):
     code = "ACTION_NOT_PENDING"
     http_status = 409
+
+
+class ActionNotFound(ConnectorError):
+    code = "ACTION_NOT_FOUND"  # unknown, or another user's: the same answer
+    http_status = 404
+
+
+class ActionAlreadyPending(ConnectorError):
+    code = "ACTION_ALREADY_PENDING"  # a second write for the same message; the body has the first action_id
+    http_status = 409
+
+
+class ActionStale(ConnectorError):
+    code = "ACTION_STALE"  # the app's schema changed between planning and approval
+    http_status = 409
+
+
+class OutcomeUnknown(ConnectorError):
+    code = "OUTCOME_UNKNOWN"  # a write was sent and the answer lost
+    http_status = 502
 
 
 class AppMisconfigured(ConnectorError):
@@ -1109,7 +1131,7 @@ Partitions are created three months ahead by the `partitions` job, and partition
 
 **`0005_deleted_users`** (phase 7): `deleted_users(user_id pk, event_id, deleted_at, purged_at)`, one row per deleted account, kept forever. It lets connect, the OAuth callback, tool list and tool call refuse a user whose access token auth-service still honours, and lets `purge_sweep` clean up what appears after a purge.
 
-**`0006_pending_actions`** (phase 9)
+**`0006_pending_actions`** (phase 9; the DDL below plus `forced_args_applied boolean NOT NULL DEFAULT false`, `result_url text`, the unique index `pending_actions_one_per_message ON (user_id, request_message_id) WHERE status = 'pending' AND request_message_id IS NOT NULL`, and the function `connector_delete_user_actions(uuid)`; `connector_app` has SELECT, INSERT and UPDATE only)
 
 ```sql
 CREATE TYPE action_status AS ENUM ('pending','approved','denied','expired','done','failed');
