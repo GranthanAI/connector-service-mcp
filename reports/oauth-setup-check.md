@@ -1,0 +1,35 @@
+# OAuth and port setup check (3-4 Dec 2026, read-only except the one fix noted)
+
+Secrets are masked: first 6 characters and length only. Services started for the check were stopped afterwards.
+
+| # | Item | Expected | Found | Result |
+| --- | --- | --- | --- | --- |
+| A1 | `granthan-frontend/vite.config.ts` | server and preview: host 127.0.0.1, port 3000, strictPort | all three set for both (the preview also has the tunnel proxy) | PASS |
+| A2 | connector-service dev frontend URL | commit "fix: dev frontend URL is 127.0.0.1:3000"; no 5173 in settings.py, .env.example, PHASES.md, docs/, tests/; local `.env` `FRONTEND_URL=http://127.0.0.1:3000` | **FIXED during this check**: it was still 5173 in 9 places. Now commit `aa34cb5` (no trailer, not pushed); `grep 5173` finds only hashes in `uv.lock`; `.env` has 3000. Re-run, one file at a time: `test_settings` 34, `test_connect_github` 21, `test_connect_notion` 13, `test_needs_reauth` 10, `test_refresh_race` 6, `test_proactive_refresh` 5, all passed | PASS (after fix) |
+| A3a | api-gateway CORS origins | include `http://127.0.0.1:3000` and `http://localhost:3000` | `app/core/config.py` defaults include both (and 5173); `.env` has no override | PASS |
+| A3b | auth-service CORS origins | include `http://127.0.0.1:3000` and `http://localhost:3000` | `.env` `ALLOWED_CORS_ORIGINS=["http://localhost:3001","http://127.0.0.1:3000"]`: has 127.0.0.1:3000 but **no `localhost:3000`** (and a `3001`); the `.env` replaces the code default that had both | **FAIL** (not fixed: other repo, "read-only") |
+| B1 | Google client id in both places | same id in `granthan-frontend/.env` `VITE_GOOGLE_CLIENT_ID` and `auth-service/.env` `GOOGLE_CLIENT_IDS`; `GOOGLE_SIGNIN_ENABLED=true` | both `603585181148…` (72 characters), identical; `GOOGLE_SIGNIN_ENABLED=true` | PASS |
+| B2 | Which client | one of `603585181148-` or `666035…` | **`603585181148-2hig92ia…`**, taken from the JSON file's own `client_id`. The id pasted in chat began `666035…`, which does not match the file | PASS (owner: keep this one) |
+| B3a | Google client JSON or secret in a repo folder | none inside any repo; none tracked | no tracked file in any repo contains `apps.googleusercontent.com` or is named `client_secret*.json`. The two `.env` files hold the client id only (public, not the secret). **One file sits next to the repos, not in one:** `Granthan/docs/client_secret_603585181148-…apps.googleusercontent.com.json`. `Granthan/` itself is not a git repo | PASS for the repos; **owner: move that file out of the shared `docs/` folder** (it holds the Google client secret; nothing here uses the secret) |
+| B4a | auth-service and frontend start | pages load, no errors in the dev logs | `make run` in auth-service: startup complete, `/docs` 200. `npm run dev`: ready on `http://127.0.0.1:3000/`, page 200, `GoogleSignIn.tsx` module 200, the built-in `VITE_GOOGLE_CLIENT_ID` equals the id above, `google.ts` points at `accounts.google.com/gsi/client`, no errors or warnings in either log | PASS |
+| B4b | The Google script actually loading in a browser; Authorized JavaScript origins in the Google console | origins `http://localhost`, `http://localhost:3000`, `http://127.0.0.1:3000` | cannot be checked from here (no browser; console is Google's) | CAN'T CHECK: owner must confirm those three origins |
+| C1 | connector-service `.env` | `GITHUB_CLIENT_ID` starts `Ov23`; secret present; callback `http://127.0.0.1:8011/connectors/v1/oauth/callback`; extra `http://127.0.0.1:8080/api/v1/connectors/oauth/callback` | id starts `Ov23` (20 characters); secret first 6 `1b2802`, 40 characters; both URLs exactly as expected; `FRONTEND_URL=http://127.0.0.1:3000` | PASS (owner: compare `1b2802` with the secret in GitHub; if it was regenerated it should differ from the one pasted in chat) |
+| C2 | `.env` ignored and untracked | in every repo | `git check-ignore .env` ignored and `git ls-files .env` empty in all 13 repos that have a `.env` | PASS |
+| C3 | `GET /connectors/v1/apps` | github and notion enabled, with description, icon, manage_url | catalogue `2026-12-04-v5`; notion `enabled` true, description yes, icon `notion`, manage_url null (by design); github `enabled` true, description yes, icon `github`, manage_url `https://github.com/settings/applications`; `limits_known` false (billing not answering) | PASS |
+| C4 | GitHub authorize without following redirects | right callback: redirect to github.com/login; wrong `redirect_uri`: a different answer | both: `302` to `https://github.com/login?client_id=Ov23…`. GitHub checks the redirect_uri only after sign-in, so the two look identical | CAN'T CHECK the callback (client id is accepted: GitHub did not answer 404). Proven only by the owner's real approval |
+| D1 | billing reachable | listening on 127.0.0.1:50061 | **nothing listening** (a connect attempt stays in SYN_SENT) | **FAIL** |
+| D2 | `billing-service/config/plans.yaml` limits | `connectors` and `connector_writes_per_day` | **neither key present** | **FAIL** |
+| D3 | `SERVICE_TOKEN_KEYS` | contains connector-service's `CONN_BILLING_TOKEN` (`dev-bi…`, 17 characters) | the list holds `CONV`, `FILE`, `LLM`, `MEM` billing tokens only: **no `CONN`** | **FAIL** |
+| D4 | `scripts.check_billing` | run only if D1-D3 pass | not run. `POST …/connect` answers `APP_UNAVAILABLE` (detail `billing`), the intended refusal | CAN'T CHECK until D1-D3 are done |
+| E | Everything started was stopped | no listeners on 3000, 8001, 8011 | all three stopped; temporary logs removed | PASS |
+
+## Other results from the same session
+- Phase 9 full sweep (every unit, contract and integration file, one at a time): all 61 files pass except one flaky timing test: `test_tools_list` (the p95 latency test) failed once while I was running other tests at the same time; the re-run passed (17/17).
+- `connector_db` is migrated to `0006_pending_actions`.
+
+## Summary
+1. **Passes:** frontend port 3000 everywhere that matters, Google ids identical and enabled, GitHub credentials and callback settings in place, `.env` files safe, the apps list correct, auth-service and frontend start cleanly.
+2. **Fixed here:** connector-service still pointed at 5173; now 3000 (commit `aa34cb5`, not pushed).
+3. **Owner, in order:** (a) add `http://localhost:3000` to `auth-service/.env` `ALLOWED_CORS_ORIGINS`; (b) confirm Google's Authorized JavaScript origins are `http://localhost`, `http://localhost:3000`, `http://127.0.0.1:3000`; (c) move the Google client JSON out of `Granthan/docs/`; (d) check the GitHub app's one callback URL is `http://127.0.0.1:8011/connectors/v1/oauth/callback` (it can hold only one) and reset the secret that was pasted in chat.
+4. **The blocker (billing):** run prompt B1 in billing-service (add `connectors` and `connector_writes_per_day` to `plans.yaml`, add `conn:<CONN_BILLING_TOKEN>` to `SERVICE_TOKEN_KEYS`), run `make catalog-sync`, start billing on 50061.
+5. **Then:** `uv run python -m scripts.check_billing`, and `uv run python -m scripts.dev_connect --user 0192f0c4-0000-7000-8000-000000000001 --app github` to approve for real.
