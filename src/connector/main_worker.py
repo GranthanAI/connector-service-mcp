@@ -18,6 +18,12 @@ from connector.jobs.scheduler import Recurring, Scheduler
 from connector.observability import configure_logging, init_sentry
 from connector.settings import get_settings
 from connector.wiring import build_container
+from connector.worker_health import (
+    HealthServer,
+    LagReporter,
+    WorkerHealth,
+    create_health_app,
+)
 
 STOP_TIMEOUT_S = 20.0
 
@@ -61,6 +67,17 @@ async def run() -> int:
         group_id=settings.KAFKA_USER_CONSUMER_GROUP,
     )
 
+    health = WorkerHealth(
+        container.probes["postgres"],
+        relay,
+        [user_consumer],
+        probe_timeout_s=settings.READY_PROBE_TIMEOUT_SECONDS,
+    )
+    health_server = HealthServer(
+        create_health_app(health), settings.WORKER_HEALTH_HOST, settings.WORKER_HEALTH_PORT
+    )
+    lag = LagReporter([user_consumer])
+
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -75,6 +92,8 @@ async def run() -> int:
         asyncio.create_task(scheduler.run(stop), name="scheduler"),
         asyncio.create_task(gauge.run(stop), name="connections-gauge"),
         asyncio.create_task(user_consumer.run(stop), name="user-consumer"),
+        asyncio.create_task(health_server.run(stop), name="health-server"),
+        asyncio.create_task(lag.run(stop), name="consumer-lag"),
     ]
     log.info("worker started", components=[t.get_name() for t in tasks])
     await stop.wait()

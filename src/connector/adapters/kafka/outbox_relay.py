@@ -9,6 +9,7 @@ the broker returns; the loop backs off 1 s, 2 s ... up to 30 s.
 
 import asyncio
 import contextlib
+import time
 from collections.abc import Callable
 
 import structlog
@@ -38,6 +39,9 @@ class OutboxRelay:
         self._batch = batch_size
         self._idle = idle_sleep
         self._max_backoff = max_backoff
+        self.last_ok_at: float | None = (
+            None  # monotonic time of the last loop that ended without an error
+        )
 
     async def relay_once(self) -> int:
         """Publish one batch. Returns how many rows were sent. Raises on a broker error (nothing is marked sent)."""
@@ -66,6 +70,7 @@ class OutboxRelay:
         while not stop.is_set():
             try:
                 sent = await self.relay_once()
+                self.last_ok_at = time.monotonic()
                 delay = 1.0
                 if sent == 0:
                     await _wait(stop, self._idle)

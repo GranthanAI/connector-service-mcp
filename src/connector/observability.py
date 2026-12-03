@@ -112,7 +112,10 @@ OUTBOX_LAG_SECONDS = Gauge(
     "outbox_lag_seconds", "Age of the oldest unpublished outbox row", multiprocess_mode="livemax"
 )
 CONSUMER_LAG = Gauge(
-    "consumer_lag", "Messages behind on a consumed topic", ["topic"], multiprocess_mode="livemax"
+    "consumer_lag",
+    "Messages behind on a consumed topic (end offset minus committed offset)",
+    ["topic", "partition", "group"],
+    multiprocess_mode="livemax",
 )
 
 DLQ_MESSAGES = Counter(

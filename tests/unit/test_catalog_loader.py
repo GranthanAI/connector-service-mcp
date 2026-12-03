@@ -31,7 +31,7 @@ def problems_of(tmp_path: Path, data: Any, **kw: Any) -> list[str]:
 
 def test_the_real_catalogue_loads() -> None:
     cat = load_catalog(REAL)
-    assert cat.version == "2026-12-01-v3"
+    assert cat.version == "2026-12-03-v4"
     assert set(cat.apps) == {"github", "notion"}
     github, notion = cat.app("github"), cat.app("notion")
     assert github.auth is AuthKind.OAUTH_STATIC and notion.auth is AuthKind.OAUTH_DISCOVERY
@@ -127,3 +127,31 @@ def test_disabled_apps_are_switched_off() -> None:
 def test_an_unknown_disabled_app_is_a_problem(tmp_path: Path) -> None:
     found = problems_of(tmp_path, raw(), disabled={"githb"})
     assert any("githb" in p for p in found)
+
+
+def test_apps_carry_what_the_settings_page_shows() -> None:
+    cat = load_catalog(ROOT / "config" / "catalog.yaml")
+    notion, github = cat.app("notion"), cat.app("github")
+    assert notion.description == "Search and read your Notion pages." and notion.icon == "notion"
+    assert (
+        notion.manage_url is None
+    )  # Notion has no page for removing an app: the frontend says where to look
+    assert (
+        github.description == "Search your repositories, files and issues."
+        and github.icon == "github"
+    )
+    assert github.manage_url == "https://github.com/settings/applications"
+    assert all(len(a.description) <= 160 for a in cat.apps.values())
+
+
+def test_a_long_description_a_bad_icon_key_or_a_non_https_manage_url_is_refused(
+    tmp_path: Path,
+) -> None:
+    for field, value in (
+        ("description", "x" * 161),
+        ("icon", "Not A Key"),
+        ("manage_url", "http://insecure.example"),
+    ):
+        data = raw()
+        data["apps"]["github"][field] = value
+        assert problems_of(tmp_path, data), field

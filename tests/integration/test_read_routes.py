@@ -123,14 +123,18 @@ async def test_apps_with_statuses_and_counts(env: Env) -> None:
     notion = await env.connect(user, "notion", ConnStatus.NEEDS_REAUTH, label="Acme workspace")
     body = (await env.client.get("/connectors/v1/apps", headers=env.headers(user))).json()
     assert (
-        body["catalog_version"] == "2026-12-01-v3"
+        body["catalog_version"] == "2026-12-03-v4"
         and body["connections_used"] == 2
         and body["connections_allowed"] == 5
     )
     apps = {a["app_id"]: a for a in body["apps"]}
     assert apps["github"] == {"app_id": "github", "name": "GitHub", "enabled": True, "status": "active",
-                              "connection_id": str(github), "account_label": "octocat", "revoke_at_app": True}  # fmt: skip
+                              "connection_id": str(github), "account_label": "octocat", "revoke_at_app": True,
+                              "description": "Search your repositories, files and issues.", "icon": "github",
+                              "manage_url": "https://github.com/settings/applications"}  # fmt: skip
     assert apps["notion"]["revoke_at_app"] is False  # Notion has no revocation endpoint
+    assert apps["notion"]["manage_url"] is None and apps["notion"]["icon"] == "notion"
+    assert apps["notion"]["description"] == "Search and read your Notion pages."
     assert apps["notion"]["status"] == "needs_reauth" and apps["notion"]["connection_id"] == str(
         notion
     )

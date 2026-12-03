@@ -4,10 +4,13 @@
 # server's (some servers change their text with the user's plan or access).
 # Tool names are PLACEHOLDERS until the owner runs tests/live/test_list_tools_live.py against the real servers and
 # fixes them (P6g). The X-MCP-Tools header follows this list automatically, so fixing a name here is the whole change.
-catalog_version: "2026-12-01-v3"
+catalog_version: "2026-12-03-v4"
 apps:
   notion:
     name: Notion
+    description: Search and read your Notion pages.
+    icon: notion
+    # no manage_url: Notion has no page for removing an app, so the frontend says where to look (Settings -> Connections)
     enabled: true
     adapter: remote_mcp
     mcp_url: https://mcp.notion.com/mcp
@@ -40,6 +43,9 @@ apps:
         summary_template: "Create a Notion page titled '{title}'"
   github:
     name: GitHub
+    description: Search your repositories, files and issues.
+    icon: github
+    manage_url: https://github.com/settings/applications
     enabled: true
     adapter: remote_mcp
     mcp_url: https://api.githubcopilot.com/mcp/

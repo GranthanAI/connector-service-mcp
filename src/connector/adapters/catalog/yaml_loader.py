@@ -107,6 +107,9 @@ def _build_app(app_id: str, body: dict[str, Any]) -> AppSpec:
         send_resource=bool(body.get("send_resource", True)),
         authorize_extra_params=body.get("authorize_extra_params", {}),
         mcp_headers=body.get("mcp_headers", {}),
+        description=body.get("description", ""),
+        icon=body.get("icon", ""),
+        manage_url=body.get("manage_url"),
     )
 
 

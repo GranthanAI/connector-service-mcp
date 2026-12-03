@@ -62,6 +62,11 @@ class AppSpec:
     # Static, non-secret request headers for the app's MCP server (names X-MCP-*). A value of "{tools}" becomes the
     # comma-separated remote names of the app's read tools, so the header follows the catalogue.
     mcp_headers: Mapping[str, str] = field(default_factory=dict)
+    # What the Settings page shows (GET /apps): one short sentence, an icon key the frontend maps to a glyph, and where the
+    # user removes the app's access themselves (None: the frontend says it in words).
+    description: str = ""
+    icon: str = ""
+    manage_url: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "allowed_hosts", frozenset(self.allowed_hosts))

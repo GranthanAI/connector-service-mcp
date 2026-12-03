@@ -22,6 +22,9 @@
       "required": ["name", "adapter", "auth", "allowed_hosts", "tools"],
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 160 },
+        "icon": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$" },
+        "manage_url": { "$ref": "#/$defs/url" },
         "enabled": { "type": "boolean" },
         "adapter": { "enum": ["remote_mcp", "native"] },
         "auth": { "enum": ["oauth_static", "oauth_discovery"] },

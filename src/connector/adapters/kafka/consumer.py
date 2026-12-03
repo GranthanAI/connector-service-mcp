@@ -61,6 +61,7 @@ class KafkaEventConsumer[T]:
             None  # the loop error's class name while the loop is failing (for /readyz)
         )
         self._stop: asyncio.Event | None = None
+        self.group_id = group_id
         self._consumer = AIOKafkaConsumer(
             *topics,
             bootstrap_servers=bootstrap_servers,
@@ -69,6 +70,25 @@ class KafkaEventConsumer[T]:
             enable_auto_commit=False,
             auto_offset_reset="earliest",
         )
+
+    @property
+    def assigned(self) -> bool:
+        """True once the group coordinator has given this consumer at least one partition."""
+        return bool(self._consumer.assignment())
+
+    async def lag(self) -> dict[tuple[str, int], int]:
+        """Messages behind per assigned partition: end offset minus the committed offset (or the start when none)."""
+        tps = list(self._consumer.assignment())
+        if not tps:
+            return {}
+        ends = await self._consumer.end_offsets(tps)
+        starts = await self._consumer.beginning_offsets(tps)
+        out: dict[tuple[str, int], int] = {}
+        for tp in tps:
+            committed = await self._consumer.committed(tp)
+            start = committed if committed is not None else starts[tp]
+            out[(tp.topic, tp.partition)] = max(ends[tp] - start, 0)
+        return out
 
     # --- one message ---
 

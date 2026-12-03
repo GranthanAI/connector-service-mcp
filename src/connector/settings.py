@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     SERVICE_PORT: int = 8011
     FORWARDED_ALLOW_IPS: str = "127.0.0.1"
     READY_PROBE_TIMEOUT_SECONDS: float = 2.0
+    WORKER_HEALTH_PORT: int = (
+        8012  # the worker's /healthz /readyz /metrics (never published on the host by compose)
+    )
+    WORKER_HEALTH_HOST: str = "127.0.0.1"  # 0.0.0.0 inside a container
 
     # --- Infrastructure (shared graphgpt-* containers in dev) ---
     DATABASE_URL: str = DEV_DATABASE_URL

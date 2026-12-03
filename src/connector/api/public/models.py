@@ -17,6 +17,11 @@ class AppOut(BaseModel):
     revoke_at_app: bool = (
         True  # false: also remove GranthanAI in the app's own settings after disconnecting
     )
+    description: str = ""  # one short sentence for the Settings page
+    icon: str = ""  # a plain key ("notion", "github") the frontend maps to a glyph
+    manage_url: str | None = (
+        None  # where the user removes the app's access; null: the frontend says it in words
+    )
 
 
 class AppsOut(BaseModel):

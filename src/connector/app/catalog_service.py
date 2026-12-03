@@ -21,6 +21,9 @@ class AppView:
     connection_id: UUID | None = None
     account_label: str | None = None
     revoke_at_app: bool = True
+    description: str = ""
+    icon: str = ""
+    manage_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -73,6 +76,9 @@ class ListApps:
                     connection_id=conn.id if conn else None,
                     account_label=conn.account_label if conn else None,
                     revoke_at_app=revokes_at_app(spec),
+                    description=spec.description,
+                    icon=spec.icon,
+                    manage_url=spec.manage_url,
                 )
             )
         allowed = limits.connectors if known and limits.connectors >= 0 else None
