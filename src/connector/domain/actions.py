@@ -89,7 +89,8 @@ class PendingAction:
         return replace(self, status=ActionStatus.FAILED, error_code=error_code)
 
 
-_FIELD = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_FIELD = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\}")
+_MISSING = object()
 
 
 def _escape(text: str) -> str:
@@ -121,12 +122,30 @@ def _show(value: Any) -> str:
     return text if len(text) <= MAX_VALUE_CHARS else text[: MAX_VALUE_CHARS - 1] + "…"
 
 
+def _lookup(args: Any, path: str) -> Any:
+    """Follow a dotted path through dicts and lists (`pages.0.properties.title`); _MISSING when any step is absent."""
+    current: Any = args
+    for part in path.split("."):
+        if isinstance(current, dict):
+            if part not in current:
+                return _MISSING
+            current = current[part]
+        elif isinstance(current, list) and part.isdigit():
+            index = int(part)
+            if index >= len(current):
+                return _MISSING
+            current = current[index]
+        else:
+            return _MISSING
+    return current
+
+
 def render_summary(template: str, args: dict[str, Any]) -> str:
-    """Substitutes `{field}` from `args`. Each value is cut to 80 characters and has control characters escaped.
+    """Substitutes `{field}` or `{dotted.path.0.field}` (dict keys and list indexes) from `args`. Each value is cut to 80 characters and has control characters escaped.
     Only fields the template names are read, and substituted text is never expanded again."""
 
     def sub(match: re.Match[str]) -> str:
-        name = match.group(1)
-        return _show(args[name]) if name in args else "(not set)"
+        found = _lookup(args, match.group(1))
+        return "(not set)" if found is _MISSING else _show(found)
 
     return _FIELD.sub(sub, template)

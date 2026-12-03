@@ -205,6 +205,8 @@ class ActionRecord:
     request_message_id: str | None = None
     conversation_id: str | None = None
     decided_at: datetime | None = None
+    forced_args_applied: bool = False
+    result_url: str | None = None
 
 
 @dataclass(frozen=True)

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from connector.adapters.db.repos.connections import to_domain
 from connector.adapters.db.uow import SqlUnitOfWork
 from connector.app.records import (
+    ActionRecord,
     ConnectionEventRecord,
     ConnectionRecord,
     CredentialRecord,
@@ -519,10 +520,118 @@ async def test_two_workers_claim_different_jobs(app_engine: AsyncEngine) -> None
         assert len(ja) == 1 and len(jb) == 1 and ja[0].id != jb[0].id
 
 
-async def test_actions_arrive_in_phase_9(app_engine: AsyncEngine) -> None:
+async def _action(
+    conn: UUID, user: UUID, *, status: str = "pending", message: str | None = None,
+    expires: datetime | None = None, decided: datetime | None = None, error: str | None = None,
+    key: str = "t1",
+) -> ActionRecord:  # fmt: skip
+    from connector.domain.actions import ActionStatus
+
+    return ActionRecord(
+        uuid4(), user, conn, "github__create_issue", Sealed(key, b"x" * 40), "Create issue 'a'",
+        ActionStatus(status), NOW, expires or NOW + timedelta(minutes=10),
+        Sealed(key, b"y" * 40) if status == "done" else None, error, message, "conv-1", decided,
+        forced_args_applied=True, result_url="https://github.com/o/r/issues/1" if status == "done" else None,
+    )  # fmt: skip
+
+
+async def _connection(app_engine: AsyncEngine, user: UUID) -> UUID:
+    conn = uuid4()
     async with SqlUnitOfWork(app_engine) as uow:
-        with pytest.raises(NotImplementedError):
-            _ = uow.actions
+        await uow.connections.insert(
+            ConnectionRecord(conn, user, "github", ConnStatus.ACTIVE, "v1", NOW)
+        )
+        await uow.commit()
+    return conn
+
+
+async def test_actions_round_trip_with_sealed_blobs_and_every_column(
+    app_engine: AsyncEngine,
+) -> None:
+    user = uuid4()
+    conn = await _connection(app_engine, user)
+    rec = await _action(conn, user, status="done", message="m-1", decided=NOW)
+    async with SqlUnitOfWork(app_engine) as uow:
+        await uow.actions.insert(rec)
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert await uow.actions.get(rec.id) == rec
+        assert await uow.actions.get(uuid4()) is None
+        changed = replace_record(rec, status_error="X")
+        await uow.actions.update(changed)
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert (await uow.actions.get(rec.id, for_update=True)).error_code == "X"  # type: ignore[union-attr]
+
+
+def replace_record(rec: ActionRecord, status_error: str) -> ActionRecord:
+    from dataclasses import replace
+
+    return replace(rec, error_code=status_error)
+
+
+async def test_one_pending_action_per_message_but_decided_ones_do_not_block(
+    app_engine: AsyncEngine,
+) -> None:
+    from connector.domain.errors import ActionAlreadyPending
+
+    user = uuid4()
+    conn = await _connection(app_engine, user)
+    first = await _action(conn, user, message="m-1")
+    async with SqlUnitOfWork(app_engine) as uow:
+        await uow.actions.insert(first)
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert (await uow.actions.pending_for_message(user, "m-1")).id == first.id  # type: ignore[union-attr]
+        with pytest.raises(ActionAlreadyPending):
+            await uow.actions.insert(await _action(conn, user, message="m-1"))
+        await uow.actions.insert(await _action(conn, user, message="m-2"))  # another message: fine
+        await uow.actions.insert(
+            await _action(conn, user, message=None)
+        )  # no message id: never blocked
+        await uow.actions.insert(await _action(conn, user, message=None))
+        await uow.actions.insert(
+            await _action(conn, user, status="denied", message="m-1", decided=NOW)
+        )
+        await uow.commit()
+
+
+async def test_due_actions_writes_since_and_the_erasure_function(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    user, other = uuid4(), uuid4()
+    conn, other_conn = await _connection(app_engine, user), await _connection(app_engine, other)
+    late = await _action(conn, user, expires=NOW - timedelta(minutes=1))
+    fresh = await _action(conn, user, expires=NOW + timedelta(minutes=5))
+    done = await _action(conn, user, status="done", decided=NOW)
+    unknown = await _action(conn, user, status="failed", error="OUTCOME_UNKNOWN", decided=NOW)
+    failed = await _action(conn, user, status="failed", error="TOOL_ERROR", decided=NOW)
+    old = await _action(conn, user, status="done", decided=NOW - timedelta(days=1))
+    theirs = await _action(other_conn, other, status="done", decided=NOW)
+    async with SqlUnitOfWork(app_engine) as uow:
+        for a in (late, fresh, done, unknown, failed, old, theirs):
+            await uow.actions.insert(a)
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        due = await uow.actions.due(NOW, 10)
+        assert late.id in {a.id for a in due} and fresh.id not in {a.id for a in due}
+        # done and the unknown outcome count; a plain failure and yesterday's write do not
+        assert await uow.actions.writes_since(user, NOW - timedelta(hours=1)) == 2
+        assert await uow.actions.writes_since(user, NOW - timedelta(days=2)) == 3
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert await uow.actions.delete_for_user(user) == 6
+        await uow.commit()
+    async with SqlUnitOfWork(app_engine) as uow:
+        assert (
+            await uow.actions.get(done.id) is None and await uow.actions.get(theirs.id) is not None
+        )
+    # the runtime role has no DELETE of its own: only the function removes rows
+    import sqlalchemy as sa
+    from sqlalchemy.exc import DBAPIError
+
+    async with app_engine.begin() as c:
+        with pytest.raises(DBAPIError):
+            await c.execute(sa.text("DELETE FROM pending_actions WHERE id = :i"), {"i": theirs.id})
 
 
 async def test_idempotency_rows_older_than_24_hours_are_a_new_request_and_5xx_attempts_can_be_released(

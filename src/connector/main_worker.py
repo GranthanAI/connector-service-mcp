@@ -83,7 +83,9 @@ async def run() -> int:
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     stop_signals = [signal.SIGINT, signal.SIGTERM]
-    if hasattr(signal, "SIGBREAK"):  # Windows: Ctrl+Break, and CTRL_BREAK_EVENT sent to a process group
+    if hasattr(
+        signal, "SIGBREAK"
+    ):  # Windows: Ctrl+Break, and CTRL_BREAK_EVENT sent to a process group
         stop_signals.append(signal.SIGBREAK)
     for sig in stop_signals:
         try:

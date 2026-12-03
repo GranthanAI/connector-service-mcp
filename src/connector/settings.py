@@ -51,7 +51,9 @@ class Settings(BaseSettings):
     KAFKA_BOOTSTRAP_SERVERS: str = "127.0.0.1:9092"
     KAFKA_CONSUMER_GROUP: str = "connector-service"
     KAFKA_USER_CONSUMER_GROUP: str = "connector-user"
-    KAFKA_USER_DELETED_TOPIC: str = "user.deleted"  # consumed; tests point this at a throwaway topic
+    KAFKA_USER_DELETED_TOPIC: str = (
+        "user.deleted"  # consumed; tests point this at a throwaway topic
+    )
     KAFKA_DLQ_TOPIC: str = "connector.dlq"
 
     # --- Catalogue ---

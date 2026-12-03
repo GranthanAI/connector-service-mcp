@@ -131,11 +131,26 @@ class ToolCallRepo(Protocol):
 
 
 class ActionRepo(Protocol):
-    """Phase 9 (table `pending_actions`, migration 0006). Declared now so the UnitOfWork shape is final."""
+    """Table `pending_actions` (migration 0006). Args and results are sealed."""
 
-    async def insert(self, rec: ActionRecord) -> None: ...
+    async def insert(self, rec: ActionRecord) -> None:
+        """Raises ActionAlreadyPending when another pending action exists for the same (user, request message)."""
+        ...
+
     async def get(self, action_id: UUID, *, for_update: bool = False) -> ActionRecord | None: ...
     async def update(self, rec: ActionRecord) -> None: ...
+    async def pending_for_message(
+        self, user_id: UUID, request_message_id: str
+    ) -> ActionRecord | None: ...
+    async def due(self, now: datetime, limit: int) -> list[ActionRecord]:
+        """Pending actions past their expiry, locked so two workers never expire the same one."""
+        ...
+
+    async def writes_since(self, user_id: UUID, since: datetime) -> int:
+        """Approved writes that ran or may have run (done, or failed with OUTCOME_UNKNOWN) since `since`."""
+        ...
+
+    async def delete_for_user(self, user_id: UUID) -> int: ...
 
 
 class OutboxRepo(Protocol):

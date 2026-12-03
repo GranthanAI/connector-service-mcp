@@ -114,6 +114,32 @@ class ActionExpired(ConnectorError):
     http_status = 410
 
 
+class ActionNotFound(ConnectorError):
+    code = "ACTION_NOT_FOUND"  # unknown, or another user's: the same answer for both
+    http_status = 404
+
+
+class ActionAlreadyPending(ConnectorError):
+    """A second write was planned for the same message. `extra["action_id"]` is the first one's id."""
+
+    code = "ACTION_ALREADY_PENDING"
+    http_status = 409
+
+
+class ActionStale(ConnectorError):
+    """The app's tool no longer accepts the arguments the user approved (its schema changed meanwhile)."""
+
+    code = "ACTION_STALE"
+    http_status = 409
+
+
+class OutcomeUnknown(ConnectorError):
+    """A write was sent and the answer was lost (timeout or dropped connection): it may have happened at the app."""
+
+    code = "OUTCOME_UNKNOWN"
+    http_status = 502
+
+
 class ActionNotPending(ConnectorError):
     code = "ACTION_NOT_PENDING"
     http_status = 409

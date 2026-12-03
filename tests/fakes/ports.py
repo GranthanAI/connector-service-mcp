@@ -263,6 +263,45 @@ class FakeActionRepo:
     async def update(self, rec: ActionRecord) -> None:
         self._s.actions[rec.id] = rec
 
+    async def pending_for_message(
+        self, user_id: UUID, request_message_id: str
+    ) -> ActionRecord | None:
+        for a in self._s.actions.values():
+            if (
+                a.user_id == user_id
+                and a.request_message_id == request_message_id
+                and a.status.value == "pending"
+            ):
+                return a
+        return None
+
+    async def due(self, now: datetime, limit: int) -> list[ActionRecord]:
+        rows = [
+            a
+            for a in self._s.actions.values()
+            if a.status.value == "pending" and a.expires_at < now
+        ]
+        return sorted(rows, key=lambda a: a.expires_at)[:limit]
+
+    async def writes_since(self, user_id: UUID, since: datetime) -> int:
+        return sum(
+            1
+            for a in self._s.actions.values()
+            if a.user_id == user_id
+            and a.decided_at is not None
+            and a.decided_at >= since
+            and (
+                a.status.value == "done"
+                or (a.status.value == "failed" and a.error_code == "OUTCOME_UNKNOWN")
+            )
+        )
+
+    async def delete_for_user(self, user_id: UUID) -> int:
+        doomed = [k for k, a in self._s.actions.items() if a.user_id == user_id]
+        for k in doomed:
+            del self._s.actions[k]
+        return len(doomed)
+
 
 class FakeOutbox:
     def __init__(self, s: FakeState) -> None:

@@ -16,6 +16,7 @@ from typing import Self
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncTransaction
 
+from connector.adapters.db.repos.actions import SqlActions
 from connector.adapters.db.repos.connections import SqlConnectionRepo
 from connector.adapters.db.repos.credentials import SqlCredentialRepo, SqlOAuthClientRepo
 from connector.adapters.db.repos.housekeeping import SqlDeletedUsers, SqlMaintenance
@@ -28,7 +29,6 @@ from connector.adapters.db.repos.plumbing import (
     SqlToolCalls,
 )
 from connector.adapters.kafka.codec import EventCodec
-from connector.app.ports import ActionRepo
 
 
 class SqlUnitOfWork:
@@ -40,10 +40,6 @@ class SqlUnitOfWork:
         self._lock_timeout_ms = lock_timeout_ms
         self._conn: AsyncConnection | None = None
         self._trans: AsyncTransaction | None = None
-
-    @property
-    def actions(self) -> ActionRepo:
-        raise NotImplementedError("pending actions arrive in Phase 9 (migration 0006)")
 
     async def __aenter__(self) -> Self:
         conn = await self._engine.connect()
@@ -59,6 +55,7 @@ class SqlUnitOfWork:
         self.idempotency = SqlIdempotency(conn)
         self.jobs = SqlJobs(conn)
         self.tool_calls = SqlToolCalls(conn)
+        self.actions = SqlActions(conn)
         self.deleted_users = SqlDeletedUsers(conn)
         self.maintenance = SqlMaintenance(conn)
         return self

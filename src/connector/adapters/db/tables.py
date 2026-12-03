@@ -89,6 +89,41 @@ deleted_users = sa.Table(
     sa.Column("purged_at", pg.TIMESTAMP(timezone=True)),
 )
 
+action_status = pg.ENUM(
+    "pending",
+    "approved",
+    "denied",
+    "expired",
+    "done",
+    "failed",
+    name="action_status",
+    create_type=False,
+)
+
+pending_actions = sa.Table(
+    "pending_actions",
+    metadata,
+    sa.Column("id", pg.UUID(as_uuid=True), primary_key=True),
+    sa.Column("user_id", pg.UUID(as_uuid=True), nullable=False),
+    sa.Column(
+        "connection_id", pg.UUID(as_uuid=True), sa.ForeignKey("connections.id"), nullable=False
+    ),
+    sa.Column("tool", sa.Text, nullable=False),
+    sa.Column("args", pg.BYTEA, nullable=False),
+    sa.Column("key_id", sa.Text, nullable=False),
+    sa.Column("summary", sa.Text, nullable=False),
+    sa.Column("status", action_status, nullable=False),
+    sa.Column("result", pg.BYTEA),
+    sa.Column("error_code", sa.Text),
+    sa.Column("request_message_id", sa.Text),
+    sa.Column("conversation_id", sa.Text),
+    sa.Column("created_at", pg.TIMESTAMP(timezone=True), nullable=False),
+    sa.Column("expires_at", pg.TIMESTAMP(timezone=True), nullable=False),
+    sa.Column("decided_at", pg.TIMESTAMP(timezone=True)),
+    sa.Column("forced_args_applied", sa.Boolean, nullable=False, server_default=sa.false()),
+    sa.Column("result_url", sa.Text),
+)
+
 outbox = sa.Table(
     "outbox",
     metadata,
