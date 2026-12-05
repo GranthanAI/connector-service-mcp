@@ -92,7 +92,11 @@ class AppSpec:
         found: list[str] = []
         if not APP_ID_RE.match(self.app_id):
             found.append(f"app id {self.app_id!r} must match {APP_ID_RE.pattern}")
-        for header in (*self.mcp_headers, *self.mcp_write_headers):
+        for header, value in (*self.mcp_headers.items(), *self.mcp_write_headers.items()):
+            if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+                found.append(
+                    f"{self.app_id}: mcp header {header!r} has a control character in its value (header injection)"
+                )
             if not MCP_HEADER.match(header):
                 found.append(
                     f"{self.app_id}: mcp header {header!r} must match {MCP_HEADER.pattern}"
