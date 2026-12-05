@@ -168,7 +168,7 @@ async def test_the_full_happy_path(env: Env) -> None:
     assert (
         conn.account_ref == "583231"
         and conn.scopes == "read:user,repo"
-        and conn.catalog_version == "2026-12-06-v6"
+        and conn.catalog_version == "2026-12-06-v7"
     )
     (cred,) = await env.rows(tables.credentials, connection_id=conn.id)
     assert (

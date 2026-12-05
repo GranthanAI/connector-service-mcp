@@ -49,7 +49,8 @@ async def test_only_catalogue_tools_are_shown_with_prefixed_names_and_our_text(
         )  # extra and write: hidden
         search = tools[0]
         assert (
-            search["description"] == "Search the user's workspace for a text query."
+            search["description"]
+            == "Search the user's workspace for a text query. Connected Notion account: acct."
         )  # ours, not the server's
         assert "The server's own description" not in str(tools)
         assert (

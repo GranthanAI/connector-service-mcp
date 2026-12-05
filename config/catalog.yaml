@@ -4,7 +4,7 @@
 # server's (some servers change their text with the user's plan or access).
 # Tool names are PLACEHOLDERS until the owner runs tests/live/test_list_tools_live.py against the real servers and
 # fixes them (P6g). The X-MCP-Tools header follows this list automatically, so fixing a name here is the whole change.
-catalog_version: "2026-12-06-v6"
+catalog_version: "2026-12-06-v7"
 apps:
   notion:
     name: Notion
@@ -75,15 +75,15 @@ apps:
       search_repositories:
         risk: read
         user_selectable: true
-        description: Search GitHub repositories by a text query (name, topic, owner, language).
+        description: "Search GitHub repositories with GitHub search syntax: a few short keywords, or org:NAME / user:LOGIN to list one organisation's or person's repositories. Never pass a whole sentence. Includes private repositories the user can access."
         user_description: Search GitHub repositories
-        when_to_use: The user asks to find their own or public GitHub repositories.
+        when_to_use: "The user asks to find, list or open one of their (or their organisation's) GitHub repositories, or a repository must be found before reading it. If a search finds nothing, retry with fewer words."
         when_not_to_use: Questions that are not about GitHub repositories.
       get_file_contents:
         risk: read
-        description: Read a file, or list a directory, in a GitHub repository.
+        description: "Read a file, or list a directory, in a GitHub repository. Give owner and repo as in a search result (full_name is owner/repo); an empty path lists the repository root."
         user_description: Read a file on GitHub
-        when_to_use: Read a file or directory from a GitHub repository the user named or found.
+        when_to_use: Read a file or directory from a GitHub repository the user named, or that a search found, to answer questions about its contents.
         when_not_to_use: The repository or path is not known yet.
       search_code:
         risk: read

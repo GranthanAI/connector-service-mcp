@@ -9,6 +9,7 @@ CallTool: ten steps, inside a total budget of TOOL_CALL_DEADLINE_S (12 s) that e
 """
 
 import asyncio
+import re
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
@@ -130,6 +131,16 @@ class ToolFetcher:
         return tools
 
 
+_ACCOUNT_UNSAFE = re.compile(r"[^\w .@-]")
+
+
+def _with_account(description: str, app_name: str, account: str | None) -> str:
+    """Tell the model which account it acts for ("Connected GitHub account: octocat."), so it can build queries such as
+    user:octocat. The label comes from the other app, so it is cut to a plain, short string before it reaches a prompt."""
+    label = _ACCOUNT_UNSAFE.sub("", account or "").strip()[:64]
+    return f"{description} Connected {app_name} account: {label}." if label else description
+
+
 class ListUserTools:
     def __init__(
         self,
@@ -211,10 +222,14 @@ class ListUserTools:
             code = exc.code if isinstance(exc, ConnectorError) else "TIMEOUT"
             log.warning("tools_list_failed", app_id=app.app_id, code=code)
             return []
-        return self._expose(app, remote, writes)
+        return self._expose(app, remote, writes, conn.account_label)
 
     def _expose(
-        self, app: AppSpec, remote: list[RemoteTool], writes: bool = False
+        self,
+        app: AppSpec,
+        remote: list[RemoteTool],
+        writes: bool = False,
+        account: str | None = None,
     ) -> list[ExposedTool]:
         offered = {t.name: t for t in remote}
         exposed: list[ExposedTool] = []
@@ -236,7 +251,9 @@ class ListUserTools:
                 ExposedTool(
                     name=self._catalog.exposed_name(app.app_id, name),
                     app_id=app.app_id,
-                    description=(spec.description or tool.description)[:DESCRIPTION_MAX],
+                    description=_with_account(
+                        (spec.description or tool.description)[:DESCRIPTION_MAX], app.name, account
+                    ),
                     parameters=parameters,
                     when_to_use=spec.when_to_use,
                     when_not_to_use=spec.when_not_to_use,
