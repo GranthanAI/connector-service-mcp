@@ -21,7 +21,7 @@ def action(status: ActionStatus = ActionStatus.PENDING) -> PendingAction:
         ActionId(UUID(int=1)),
         UserId(UUID(int=2)),
         ConnectionId(UUID(int=3)),
-        "github__create_issue",
+        "github__issue_write",
         "Create",
         T0,
     )

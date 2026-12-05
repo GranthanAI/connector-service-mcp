@@ -4,7 +4,7 @@
 # server's (some servers change their text with the user's plan or access).
 # Tool names are PLACEHOLDERS until the owner runs tests/live/test_list_tools_live.py against the real servers and
 # fixes them (P6g). The X-MCP-Tools header follows this list automatically, so fixing a name here is the whole change.
-catalog_version: "2026-12-04-v5"
+catalog_version: "2026-12-06-v6"
 apps:
   notion:
     name: Notion
@@ -96,17 +96,19 @@ apps:
         description: List the issues of a GitHub repository, newest first, optionally filtered by state or label.
         user_description: List GitHub issues
         when_to_use: The user asks what issues are open or recent in a repository.
-        when_not_to_use: The user asks about one specific issue; use get_issue.
-      get_issue:
+        when_not_to_use: The user asks about one specific issue; use issue_read.
+      issue_read:
         risk: read
-        description: Read one GitHub issue, with its comments, by repository and number.
+        description: Read one GitHub issue by repository and number (owner, repo, issue_number); with its comments if asked.
         user_description: Read a GitHub issue
         when_to_use: Read one GitHub issue, with its comments, by number.
         when_not_to_use: The issue number is not known; use list_issues first.
-      create_issue:
+        forced_args: { method: get } # GitHub's issue_read has several methods; we only ever read the issue itself
+      issue_write:
         risk: write
         description: Open a new issue in a GitHub repository. Only for an explicit request to create an issue.
         user_description: Create a GitHub issue
         when_to_use: Only when the user explicitly asks to open a new issue in a repository.
         when_not_to_use: The user only wants to read or search issues; never as a side effect of a question.
         summary_template: 'Create a GitHub issue in {owner}/{repo}: "{title}"'
+        forced_args: { method: create } # GitHub's issue_write also updates and closes issues; we only ever create

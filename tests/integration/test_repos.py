@@ -528,7 +528,7 @@ async def _action(
     from connector.domain.actions import ActionStatus
 
     return ActionRecord(
-        uuid4(), user, conn, "github__create_issue", Sealed(key, b"x" * 40), "Create issue 'a'",
+        uuid4(), user, conn, "github__issue_write", Sealed(key, b"x" * 40), "Create issue 'a'",
         ActionStatus(status), NOW, expires or NOW + timedelta(minutes=10),
         Sealed(key, b"y" * 40) if status == "done" else None, error, message, "conv-1", decided,
         forced_args_applied=True, result_url="https://github.com/o/r/issues/1" if status == "done" else None,

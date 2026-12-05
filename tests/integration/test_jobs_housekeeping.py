@@ -375,7 +375,7 @@ async def _put_action(
                 action,
                 user,
                 conn,
-                "github__create_issue",
+                "github__issue_write",
                 cipher.encrypt(b'{"title": "t"}', aad_action_args(action, user)),
                 "Create an issue",
                 ActionStatus(status),

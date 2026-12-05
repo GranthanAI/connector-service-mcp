@@ -60,8 +60,8 @@ class World:
 
     async def plan(self, message: str | None = "m-1", title: str = "Bug: crash") -> ActionRecord:
         return await self.create(
-            user_id=self.user, conn=self.conn, exposed_tool="github__create_issue",
-            spec=GITHUB.tools["create_issue"],
+            user_id=self.user, conn=self.conn, exposed_tool="github__issue_write",
+            spec=GITHUB.tools["issue_write"],
             args={"owner": "o", "repo": "r", "title": title}, request_message_id=message, conversation_id="c-1",
         )  # fmt: skip
 

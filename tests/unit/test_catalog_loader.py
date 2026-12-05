@@ -31,13 +31,13 @@ def problems_of(tmp_path: Path, data: Any, **kw: Any) -> list[str]:
 
 def test_the_real_catalogue_loads() -> None:
     cat = load_catalog(REAL)
-    assert cat.version == "2026-12-04-v5"
+    assert cat.version == "2026-12-06-v6"
     assert set(cat.apps) == {"github", "notion"}
     github, notion = cat.app("github"), cat.app("notion")
     assert github.auth is AuthKind.OAUTH_STATIC and notion.auth is AuthKind.OAUTH_DISCOVERY
     assert github.scopes == ("read:user", "repo")
     assert cat.split("notion__notion-search") == ("notion", "notion-search")
-    assert cat.split("github__create_issue") == ("github", "create_issue")
+    assert cat.split("github__issue_write") == ("github", "issue_write")
     reads = [t for a in cat.apps.values() for t in a.tools.values() if t.risk is Risk.READ]
     writes = [t for a in cat.apps.values() for t in a.tools.values() if t.risk is Risk.WRITE]
     assert all(t.when_to_use for t in reads)
@@ -74,9 +74,9 @@ def test_a_non_https_url_fails(tmp_path: Path) -> None:
 
 def test_a_write_tool_without_a_template_fails(tmp_path: Path) -> None:
     data = raw()
-    del data["apps"]["github"]["tools"]["create_issue"]["summary_template"]
+    del data["apps"]["github"]["tools"]["issue_write"]["summary_template"]
     found = problems_of(tmp_path, data)
-    assert any("create_issue" in p and "summary_template" in p for p in found)
+    assert any("issue_write" in p and "summary_template" in p for p in found)
 
 
 def test_two_tools_that_expose_the_same_name_fail(tmp_path: Path) -> None:
@@ -106,7 +106,7 @@ def test_static_oauth_needs_its_urls(tmp_path: Path) -> None:
 def test_unknown_keys_are_refused(tmp_path: Path) -> None:
     data = raw()
     data["apps"]["github"]["surprise"] = 1
-    data["apps"]["github"]["tools"]["get_issue"]["riskk"] = "read"
+    data["apps"]["github"]["tools"]["issue_read"]["riskk"] = "read"
     assert len(problems_of(tmp_path, data)) >= 2
 
 

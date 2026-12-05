@@ -138,8 +138,8 @@ apps:
       get_file_contents:   { risk: read }
       search_code:         { risk: read }
       list_issues:         { risk: read }
-      get_issue:           { risk: read }
-      create_issue:        { risk: write }   # phase 9
+      issue_read:           { risk: read }
+      issue_write:        { risk: write }   # phase 9
 ```
 
 Tool names in this example are placeholders. Phase 5 runs `tools/list` against both live servers and fixes them. **A tool the server offers that the catalogue doesn't list is never shown or called.**
