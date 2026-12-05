@@ -7,6 +7,11 @@ PROMETHEUS_MULTIPROC_DIR when it is set.
 import logging
 import os
 
+# A read-only container mounts a fresh tmpfs on /tmp, so the multiprocess metrics directory does not exist yet: make it before
+# prometheus_client (imported below) opens its first metric file. (The API's CMD also does this; the worker has no such step.)
+if _metrics_dir := os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
+    os.makedirs(_metrics_dir, exist_ok=True)
+
 import sentry_sdk
 import structlog
 from prometheus_client import (

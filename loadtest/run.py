@@ -155,6 +155,13 @@ async def spawn(
     )  # fmt: skip
 
 
+async def drain(proc: asyncio.subprocess.Process) -> None:
+    """Keep reading a child's stdout so a full pipe never blocks it (a blocked fake looks like a slow service)."""
+    assert proc.stdout is not None
+    while await proc.stdout.readline():
+        pass
+
+
 async def read_value(proc: asyncio.subprocess.Process, key: str, timeout: float = 60) -> str:
     assert proc.stdout is not None
     while True:
@@ -168,54 +175,85 @@ async def read_value(proc: asyncio.subprocess.Process, key: str, timeout: float 
             return line.split("=", 1)[1]
 
 
-async def main(seconds: float, users_n: int, approvers_n: int, delay: float) -> dict[str, object]:
+async def main(
+    seconds: float, users_n: int, approvers_n: int, delay: float, replicas: int = 1
+) -> dict[str, object]:
     server = infra.pg_server()
     await infra.ensure_roles(server)
     run_id = infra.new_run_id()
     db = await infra.create_database(server, run_id)
     box = infra.valkey_sandbox(run_id)
     engine = create_async_engine(db.app_url, pool_size=10)
-    fake = service = None
+    fake = None
+    services: list[asyncio.subprocess.Process] = []
     try:
         await infra.migrate(db.migrator_url)
         fake = await spawn("-m", "tests.fakes.fake_mcp_server", "--tool-delay", str(delay))
         fake_port = int(await read_value(fake, "PORT"))
-        service = await spawn(
-            "-m", "loadtest.service", stdin=True,
-            env={"LT_DB_URL": db.app_url, "LT_VALKEY_URL": box.url, "LT_VALKEY_NS": box.namespace,
-                 "LT_MCP_URL": f"http://127.0.0.1:{fake_port}/mcp"},
-        )  # fmt: skip
-        base = f"http://127.0.0.1:{int(await read_value(service, 'PORT'))}"
+        fake_drain = asyncio.create_task(drain(fake))
+        bases: list[str] = []
+        for _ in range(
+            replicas
+        ):  # replicas of the service: separate processes sharing Postgres and Valkey, like containers
+            service = await spawn(
+                "-m", "loadtest.service", stdin=True,
+                env={"LT_DB_URL": db.app_url, "LT_VALKEY_URL": box.url, "LT_VALKEY_NS": box.namespace,
+                     "LT_MCP_URL": f"http://127.0.0.1:{fake_port}/mcp"},
+            )  # fmt: skip
+            services.append(service)
+            bases.append(f"http://127.0.0.1:{int(await read_value(service, 'PORT'))}")
+        service_drains = [asyncio.create_task(drain(sv)) for sv in services]
         users = [uuid4() for _ in range(users_n)]
         writers = [uuid4() for _ in range(approvers_n)]
         for u in (*users, *writers):
             await seed_user(engine, u)
-        async with httpx.AsyncClient(
-            base_url=base, timeout=30, limits=httpx.Limits(max_connections=200)
-        ) as http:
+        clients = [
+            httpx.AsyncClient(base_url=b, timeout=30, limits=httpx.Limits(max_connections=200))
+            for b in bases
+        ]
+        try:
+            everyone = [*users, *writers]
             await asyncio.gather(
                 *(
-                    http.post("/internal/v1/tools/list", headers=LLM, json={"user_id": str(u)})
-                    for u in (*users, *writers)
+                    clients[k % replicas].post(
+                        "/internal/v1/tools/list", headers=LLM, json={"user_id": str(u)}
+                    )
+                    for k, u in enumerate(everyone)
                 )
             )  # prime: later lists are cache hits
             lats: dict[str, list[float]] = {"list": [], "call": []}
             errors: list[str] = []
             deadline = time.monotonic() + seconds
-            await asyncio.gather(*(user_loop(http, u, deadline, lats, errors) for u in users))
+            await asyncio.gather(
+                *(
+                    user_loop(clients[k % replicas], u, deadline, lats, errors)
+                    for k, u in enumerate(users)
+                )
+            )
             search_calls = (await fake_stats(fake_port)).get("search", 0)
             before_writes = (await fake_stats(fake_port)).get("create_page", 0)
             approvals: list[float] = []
             plans: list[float] = []
             await asyncio.gather(
-                *(approver(http, u, i, approvals, plans, errors) for i, u in enumerate(writers))
+                *(
+                    approver(clients[(users_n + i) % replicas], u, i, approvals, plans, errors)
+                    for i, u in enumerate(writers)
+                )
             )
             writes_run = (await fake_stats(fake_port)).get("create_page", 0) - before_writes
-        assert service.stdin is not None
-        service.stdin.write(b"stop\n")
-        await service.stdin.drain()
-        dropped = int(await read_value(service, "DROPPED"))
-        await asyncio.wait_for(service.wait(), 30)
+        finally:
+            for c in clients:
+                await c.aclose()
+        dropped = 0
+        for sv, d in zip(services, service_drains, strict=True):
+            assert sv.stdin is not None
+            sv.stdin.write(b"stop\n")
+            await sv.stdin.drain()
+            d.cancel()
+            await asyncio.gather(d, return_exceptions=True)  # only one reader per stream
+            dropped += int(await read_value(sv, "DROPPED"))
+            await asyncio.wait_for(sv.wait(), 30)
+        fake_drain.cancel()
         async with engine.connect() as c:
             rows = (
                 await c.execute(
@@ -227,7 +265,7 @@ async def main(seconds: float, users_n: int, approvers_n: int, delay: float) -> 
             len(lats["call"]) + 2 * approvers_n
         )  # reads that called + (plan + approve) per approver
         return {
-            "users": users_n, "seconds": seconds, "tool_delay_ms": delay * 1000,
+            "users": users_n, "replicas": replicas, "seconds": seconds, "tool_delay_ms": delay * 1000,
             "list_cache_hit": summary(lats["list"]), "call": summary(lats["call"]),
             "call_p95_minus_delay_ms": round(pct(lats["call"], 0.95) - delay * 1000, 1),
             "plan_write": summary(plans), "approve": summary(approvals),
@@ -237,7 +275,7 @@ async def main(seconds: float, users_n: int, approvers_n: int, delay: float) -> 
             "audit_rows": rows, "audit_rows_expected": expected_rows, "audit_dropped": dropped,
         }  # fmt: skip
     finally:
-        for proc in (service, fake):
+        for proc in (*services, fake):
             if proc is not None and proc.returncode is None:
                 proc.terminate()
                 await proc.wait()
@@ -272,7 +310,9 @@ if __name__ == "__main__":
         "--delay", type=float, default=0.3, help="the fake app's tool time in seconds"
     )
     args = parser.parse_args()
-    out = asyncio.run(main(args.seconds, args.users, args.approvers, args.delay))
+    out = asyncio.run(main(args.seconds, args.users, args.approvers, args.delay, args.replicas))
     RESULTS.mkdir(exist_ok=True)
-    (RESULTS / "last.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
+    (RESULTS / f"replicas{args.replicas}.json").write_text(
+        json.dumps(out, indent=2), encoding="utf-8"
+    )
     show(out)

@@ -185,6 +185,14 @@ class FakeMcpServer:
 
 
 async def _serve(tool_delay: float) -> None:
+    import logging
+
+    for name in (
+        "mcp",
+        "uvicorn",
+        "httpx",
+    ):  # the SDK logs every session at INFO; nobody reads this process's stdout
+        logging.getLogger(name).setLevel(logging.WARNING)
     server = FakeMcpServer(tool_delay_s=tool_delay)
     await server.start()
     print(f"PORT={server.port}", flush=True)  # the parent reads this line

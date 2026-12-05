@@ -100,3 +100,77 @@ with its `Retry-After`. Do not restart anything for an outage.
    the user to remove GranthanAI under Notion → Settings → Connections themselves (the app list says so through
    `revoke_at_app`). A GitHub grant is revoked by the `revoke` job (check it is not `dead`).
 3. The audit rows stay with `user_id` NULL (that is the intended end state).
+
+## Stuck actions
+
+A write action the user approved can be left `approved` if the API process dies before it finishes. The worker job
+`stuck_actions` (every minute; migration `0007` added `pending_actions.call_started_at`) looks at actions `approved` for more
+than 2 minutes:
+
+- **no `call_started_at`**: the request was never sent. The action becomes `failed` with `error_code = NOT_RUN`. It is not a write
+  (its slot in the day's count is given back) and the card says "This didn't run. Ask again to retry."
+- **`call_started_at` set**: the request may have been sent. The action becomes `failed` with `OUTCOME_UNKNOWN`, and it stays
+  counted as a write.
+
+Each case writes a `connector.action.decided` event and raises `connector_stuck_actions_total{outcome}`; the alert is
+`ConnectorStuckActionsFound`. First check: did a deploy or crash happen a few minutes earlier? Nothing to repair by hand.
+
+## A user says an action may or may not have happened
+
+The card shows `failed` with `OUTCOME_UNKNOWN`: the write request was sent to the app and the answer was lost (a timeout or a dropped
+connection, or a process that died after sending). It is **never retried automatically**, because a retry could create a second
+issue or page.
+
+- **Tell the user:** check the app (GitHub: the repository's issues; Notion: the page list). The card already says "This may or may
+  not have been created. Check <App>." If it exists, nothing to do. If it does not, they ask again.
+- **Support can see:** the action's `status`, `error_code`, `created_at` and `decided_at` in `pending_actions`, and the audit rows in
+  `tool_calls` (matched by `request_message_id`). Support cannot see the arguments or the result: they are sealed.
+- Alert: `ConnectorOutcomeUnknown` (any in an hour). A rising rate points at the app or the network, not at one user.
+
+## Rotating the GitHub OAuth secret
+
+1. In the GitHub OAuth app, generate a NEW client secret (the old one keeps working until you delete it).
+2. Put the new value in `GITHUB_CLIENT_SECRET` (the secret store, not a `.env` in a repo) and restart the API and the worker.
+3. Check a connect still works (or `GET /connectors/v1/apps` shows `github` enabled), then delete the old secret on GitHub.
+
+Existing grants and stored tokens are not affected: the client id is unchanged, and refresh and revoke calls use the new secret from
+the restart on. If a secret was ever pasted into a chat or a ticket, treat it as exposed and rotate it.
+
+## Switching local, tunnel and production
+
+`uv run python -m scripts.oauth_env local [--tunnel-domain <d>]`, `tunnel <ngrok-domain>` or `prod <app-domain> [--api-domain <d>]`
+prints the connector `.env` lines (`FRONTEND_URL`, `PUBLIC_BASE_URL`, `OAUTH_CALLBACK_URL`, `OAUTH_EXTRA_REDIRECT_URIS`) and, as
+comments, the GitHub callback, the Google origin to add, and a warning when Notion's registered client lacks a redirect URI. It prints
+URLs only and changes nothing.
+
+- **One GitHub OAuth app per mode** (a GitHub app has one callback). Swap `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and
+  `OAUTH_CALLBACK_URL` together.
+- **Decide the ngrok domain before registering Notion**: claim a static domain and always start the tunnel with it. A registered Notion
+  client keeps its redirect URIs; a URI added later needs a new registration (old connections keep the old client).
+- **Stop the tunnel when you are not testing**, and never use the tunnel or development secrets in production (`ENV=prod` refuses
+  http, localhost, ngrok and `*.local` URLs).
+
+## Load test and capacity
+
+`uv run python -m loadtest.run [--seconds 60] [--users 50] [--approvers 10] [--delay 0.3]` runs 50 virtual users (80% `tools/list`,
+20% `tools/call`) against a fake MCP server with a 300 ms tool time, plus 10 users approving write actions, with the fake, the service
+and the driver in three processes (a throwaway database and key namespace). `loadtest/locustfile.py` is the same traffic for locust.
+The measured numbers are in `reports/P10-report.md`. Latency tests in the suite carry the `perf` marker and run alone
+(`make test-perf`).
+
+Scale with more replicas, not more workers per container: `WEB_CONCURRENCY=1` per 256 MB container (`deploy/compose.snippet.yml`).
+Calls to one app are capped per process by the bulkhead (`APP_MAX_CONCURRENCY`); every MCP call opens its own session, so CPU grows with
+the call rate.
+
+## Write actions
+
+- A write tool call stores a pending action (arguments sealed, plus anything the catalogue forces) and answers
+  `confirmation_required`; nothing happens at the app. The user presses **Allow** or **Deny** on the card (llm-service appends the
+  `connectoraction` fence; the frontend loads the card from `GET /connectors/v1/actions/{id}`).
+- A pending action expires after **10 minutes** (job `expire_actions`, every minute): approving then answers `ACTION_EXPIRED`.
+- Approving re-checks everything (user not deleted, connection active, plan allows writes, tool still a write tool, arguments still valid for
+  the app's schema: `ACTION_STALE`), takes one of the day's write slots and runs the call once.
+- The **daily write limit** (`connector_writes_per_day` from billing) counts the IST calendar day; `WRITE_LIMIT_REACHED` carries a
+  `retry_after` to IST midnight. Only writes that ran (`done`) or may have run (`OUTCOME_UNKNOWN`) count.
+- **Purging a user** (`user.deleted`) deletes their actions. **30 days** after an action ends, its sealed arguments and result are emptied
+  (`purge_sweep`); the row, summary and status stay for support. `rekey` covers action blobs while they exist.

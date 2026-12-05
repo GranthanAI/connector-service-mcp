@@ -838,6 +838,8 @@ async def __call__(self, cmd: CallToolCommand) -> CallOutcome   # Ok(content, tr
 
 The total time budget is 12 s (section 12).
 
+After a plan change (for example Free to Pro), write tools appear in or disappear from `tools/list` when the user's tool-list cache expires (up to 5 minutes), while approving an action re-checks the plan live, so nothing unsafe can run on a stale list.
+
 #### `Disconnect` / `RevokeAtApp` / `PurgeUser`
 
 - `Disconnect(ctx, conn_id)`: UoW `get(for_update)` → must belong to the user, else `NotConnected`. Then transition `DISCONNECT`, move the sealed credentials into a `revoke` job payload (still encrypted), `credentials.delete`, `conn_events("revoked")`, outbox `connector.disconnected`, commit. Finally `bump_user_generation`.
@@ -1425,3 +1427,44 @@ Makefile targets mirror billing: `test-fast` (unit + property), `test-file`, `te
 4. Add the account-label rule to `adapters/oauth/account_info.py` and, if needed, the revoke kind.
 5. Add a live test in `tests/live/test_{app}.py`; run it; fix tool names from the real `tools/list`.
 6. Turn on `enabled: true` in dev, then staging, then production. No other repo changes are needed; llm-service picks up the tools automatically.
+
+---
+
+## Changes since 30 Nov
+
+The design changes made while building Phases 4 to 10 (from `reports/P4-report.md` to `reports/P9-report.md`, `PHASES.md` and the git log).
+
+**OAuth and connections**
+- `oauth_clients` is keyed by `(app_id, client_id)` with `is_current`, `redirect_uris`, `issuer` and `broken_at`; a dynamically registered client (Notion) is registered once and never re-registered automatically (migration `0004`).
+- `connections` store `oauth_client_id` and `first_authorized_at`; a grant is refreshed with the client it was issued to; `proactive_refresh` runs every 5 minutes.
+- The OAuth start routes use a 600 s sealed idempotency response; `OAUTH_CALLBACK_URL` defaults to `{PUBLIC_BASE_URL}/api/v1/connectors/oauth/callback`; Notion has `revoke_kind: none`.
+
+**Catalogue and MCP**
+- Catalogue versions `2026-12-01-v2`, `v3`, `2026-12-03-v4` and `2026-12-04-v5`: `user_description`, `description`, `icon`, `manage_url`, `mcp_headers`, per-purpose headers (`mcp_write_headers`, sent only for the one approved write call; reads and listing stay read-only) and `forced_args` per write tool.
+- One MCP session per call; the adapter records whether the `tools/call` request left (`call_sent`) so a write whose answer was lost is `OUTCOME_UNKNOWN`.
+
+**Deletion and tombstones**
+- `deleted_users` tombstones (migration `0005`): connect, reconnect, the callback, `tools/list` and `tools/call` refuse a deleted user with `USER_DELETED`; `GET /apps` and `/connections` show nothing connected; the answer is cached in Valkey with a table fallback.
+- `PurgeUser` order: tombstone first, one `Disconnect` per connection, labels and idempotency keys, `tool_calls.user_id` nulled in batches of 1,000, the user's actions, then `purged_at` and the inbox row together; `purge_sweep` runs it again with one event id per user and day.
+
+**Messaging and worker**
+- Consumer framework with the `connector.dlq` JSON envelope (original topic, partition, offset, key, base64 payload, short error, attempts); worker health port 8012 (`/healthz`, `/readyz`, `/metrics`) and `consumer_lag{topic,partition,group}`.
+- Housekeeping jobs: `partitions`, `purge_sweep`, `rekey`, `idempotency_gc`, `table_counts`, `expire_actions`, `stuck_actions`; the `connector_connections` gauge.
+
+**Process and runtime**
+- A boot smoke test (real uvicorn and worker processes) was added after `GET /apps` returned 500 under uvicorn: the billing gRPC channel is now created on first use, inside the serving event loop.
+- `BILLING_GRPC_TLS` and `BILLING_GRPC_CA_FILE`: plain text on a private network by default.
+- Production guard for the URLs: https, no localhost, ngrok or `*.local`, the callback on the `PUBLIC_BASE_URL` host with the exact path.
+- Latency assertions carry the `perf` marker and run alone (`make test-perf`).
+- CI workflow, `deploy/compose.snippet.yml`, `scripts/oauth_env.py`, the load test (`loadtest/`) and the Prometheus rules (`deploy/prometheus/`, `docs/alerts.md`).
+
+**Write actions (Phase 9)**
+- The approval card does not go through conversation-service: llm-service appends a ` ```connectoraction ` fence with only `{"action_id"}`; the frontend loads everything from `GET /connectors/v1/actions/{id}`; conversation-service is unchanged.
+- `pending_actions` (migration `0006`), one pending action per request message, the daily write count by IST day with a Valkey reservation and a database fallback, `ACTION_NOT_FOUND`, `ACTION_ALREADY_PENDING`, `ACTION_STALE` and `OUTCOME_UNKNOWN`; the card's `result_excerpt` is the first 300 characters of the reply.
+- Stuck approvals (migration `0007`, `call_started_at`): `NOT_RUN` when the request was never sent (not counted), `OUTCOME_UNKNOWN` when it may have been (counted).
+- Accepted: after a plan change the tool list follows the 5-minute cache, while approval re-checks the plan live.
+- `contracts/` gained `public-api.openapi.json`; `CallToolConfirm` joined the internal contract.
+
+### Measured numbers (P10a)
+
+MEASURED NUMBERS: filled in by the parent from reports/P10-report.md
