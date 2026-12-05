@@ -56,6 +56,7 @@ from connector.domain.ids import ActionId, ConnectionId, UserId
 from connector.domain.limits import UNLIMITED, can_write
 from connector.domain.oauth import host_allowed
 from connector.domain.results import flatten_content, truncate_text
+from connector.observability import STUCK_ACTIONS
 
 log = structlog.get_logger("connector.actions")
 EXCERPT_CHARS = 300
@@ -344,6 +345,8 @@ class StuckActions:
             except ConnectorError:
                 log.warning("stuck_action_slot_not_released")
         if released or unknown:
+            STUCK_ACTIONS.labels("not_run").inc(len(released))
+            STUCK_ACTIONS.labels("outcome_unknown").inc(unknown)
             log.warning("stuck_actions_found", not_run=len(released), outcome_unknown=unknown)
         return StuckResult(len(released), unknown)
 

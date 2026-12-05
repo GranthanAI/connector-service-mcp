@@ -1,5 +1,5 @@
 # Windows without make: run the commands by hand, e.g.  .venv\Scripts\python -m pytest tests\unit\test_settings.py -q
-.PHONY: help setup infra-up infra-down db-create db-migrate topics dev worker test test-perf lint fmt proto proto-check contracts docker-build docker-up docker-down clean
+.PHONY: help setup infra-up infra-down db-create db-migrate topics dev worker test test-perf alerts-check lint fmt proto proto-check contracts docker-build docker-up docker-down clean
 
 help:
 	@echo "connector-service (port 8011)"
@@ -50,6 +50,10 @@ worker:
 # Latency assertions (p95) run alone: they flake when other tests run at the same time.
 test-perf:
 	uv run python -m pytest tests/integration/test_tools_list.py -m perf -q -s
+
+# Checks the Prometheus rules when promtool is installed.
+alerts-check:
+	@command -v promtool >/dev/null 2>&1 && promtool check rules deploy/prometheus/connector-alerts.yml || echo "promtool is not installed: rules not checked (docs/alerts.md describes each alert)"
 
 # One file at a time; the full suite is run by the owner.
 test:

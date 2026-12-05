@@ -1,0 +1,104 @@
+# Prometheus rules for connector-service. Meaning and first check for each: docs/alerts.md.
+# `make alerts-check` runs promtool over this file when promtool is installed.
+groups:
+  - name: connector-service
+    rules:
+      - alert: ConnectorBreakerOpen
+        expr: connector_breaker_state == 2
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "The circuit breaker for {{ $labels.app }} has been open for 5 minutes"
+
+      - alert: ConnectorToolErrorRateHigh
+        expr: |
+          sum by (app) (rate(connector_tool_calls_total{status!~"ok|confirmation_required|TOOL_NOT_ALLOWED|NOT_CONNECTED|NEEDS_REAUTH|INVALID_ARGS|RATE_LIMITED"}[10m]))
+            / clamp_min(sum by (app) (rate(connector_tool_calls_total[10m])), 0.001) > 0.2
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 20% of {{ $labels.app }} tool calls failed for 10 minutes"
+
+      - alert: ConnectorRefreshFailures
+        expr: |
+          sum by (app) (rate(connector_refresh_total{result!="ok"}[1h]))
+            / clamp_min(sum by (app) (rate(connector_refresh_total[1h])), 0.001) > 0.1
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 10% of {{ $labels.app }} token refreshes failed over an hour"
+
+      - alert: ConnectorNeedsReauthRising
+        expr: |
+          sum by (app) (connector_connections{status="needs_reauth"}) > 5
+            and sum by (app) (connector_connections{status="needs_reauth"}) > 2 * sum by (app) (connector_connections{status="needs_reauth"} offset 1h)
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "needs_reauth connections for {{ $labels.app }} doubled in an hour (a rejected client or an app-side reset?)"
+
+      - alert: ConnectorDecryptFailure
+        expr: increase(connector_decrypt_failures_total[10m]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "A stored secret could not be decrypted (a lost or wrong encryption key?)"
+
+      - alert: ConnectorDeadLetterMessage
+        expr: increase(connector_dlq_messages_total[15m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "A consumed message was parked in connector.dlq"
+
+      - alert: ConnectorConsumerFailing
+        expr: increase(connector_consumer_errors_total[10m]) > 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "A Kafka consumer loop in the worker keeps failing"
+
+      - alert: ConnectorConsumerLag
+        expr: max by (topic, group) (consumer_lag) > 1000
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "The consumer group {{ $labels.group }} is more than 1,000 messages behind on {{ $labels.topic }}"
+
+      - alert: ConnectorAuditRowsDropped
+        expr: increase(connector_audit_dropped_total[10m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "Audit rows were dropped (the queue was full or the database refused a batch)"
+
+      - alert: ConnectorOutboxLag
+        expr: max(outbox_lag_seconds) > 60
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "The oldest unsent outbox row is older than 60 seconds"
+
+      - alert: ConnectorStuckActionsFound
+        expr: increase(connector_stuck_actions_total[15m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "The stuck_actions job found approved actions whose process died ({{ $labels.outcome }})"
+
+      - alert: ConnectorOutcomeUnknown
+        expr: sum(increase(connector_tool_calls_total{status="OUTCOME_UNKNOWN"}[1h])) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "A write was sent to an app and its answer was lost: the user may need help (see the runbook)"
+
+      # These two need the blackbox exporter (or the platform's own health checks): there is no metric for "the probe failed".
+      - alert: ConnectorApiNotReady
+        expr: probe_success{job="connector-api-readyz"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "connector-api /readyz has been failing for 2 minutes"
+
+      - alert: ConnectorWorkerNotReady
+        expr: probe_success{job="connector-worker-readyz"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "connector-worker /readyz (port 8012) has been failing for 2 minutes"

@@ -118,6 +118,11 @@ CONSUMER_LAG = Gauge(
     multiprocess_mode="livemax",
 )
 
+STUCK_ACTIONS = Counter(
+    "connector_stuck_actions_total",
+    "Approved actions whose process died, found by the stuck_actions job",
+    ["outcome"],  # not_run (never sent) | outcome_unknown (may have been sent)
+)
 DLQ_MESSAGES = Counter(
     "connector_dlq_messages_total", "Consumed messages parked in connector.dlq", ["topic"]
 )
