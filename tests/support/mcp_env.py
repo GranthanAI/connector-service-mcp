@@ -23,6 +23,7 @@ from connector.adapters.valkey.tool_cache import ValkeyToolCache
 from connector.adapters.valkey.write_counter import ValkeyWriteCounterStore
 from connector.api.app_factory import create_app
 from connector.app.aad import aad_credentials
+from connector.app.ports import AuditSink
 from connector.app.records import ConnectionRecord, CredentialRecord
 from connector.domain.catalog import AppSpec, Catalog, Risk, ToolSpec
 from connector.domain.connection import ConnStatus
@@ -102,6 +103,7 @@ class McpEnv:
     cache: ValkeyToolCache
     entitlements: FakeEntitlements
     limits_cache: FakeLimitsCache
+    app: object
 
     llm = {"Authorization": f"Bearer {LLM_TOKEN}"}
     admin = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
@@ -169,11 +171,15 @@ class McpEnv:
 async def mcp_env(
     app_engine: AsyncEngine,
     valkey_box: infra.ValkeySandbox,
+    audit: AuditSink | None = None,
+    mcp_url_override: str | None = None,
     **settings_over: object,
 ) -> AsyncIterator[McpEnv]:
     e = McpEnv()
     e.server = FakeMcpServer()
-    mcp_url = await e.server.start()
+    mcp_url = (
+        mcp_url_override or await e.server.start()
+    )  # an override: a fake running in another process (the load test)
     valkey = make_client(valkey_box.url)
     keys = KeyBuilder(valkey_box.namespace)
     e.clock, e.engine, e.metrics, e.audit = (
@@ -213,9 +219,10 @@ async def mcp_env(
         token_endpoint=e.tokens,
         clients=FakeClients(),
         discovery=FakeDiscovery(),
-        audit=e.audit,
+        audit=audit or e.audit,
     )
     app = create_app(e.container)
+    e.app = app  # the load test serves it over real HTTP from its own process
     try:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"

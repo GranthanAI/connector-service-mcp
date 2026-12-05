@@ -16,7 +16,7 @@ from typing import Any
 
 import uvicorn
 from mcp.server.mcpserver import MCPServer
-from starlette.responses import Response
+from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 
@@ -32,6 +32,7 @@ class FakeMcpServer:
     fail_next: list[HttpFailure] = field(default_factory=list)  # consumed one per request
     always_status: HttpFailure | None = None
     delay_s: float = 0.0
+    tool_delay_s: float = 0.0  # server-side time of search and create_page (the load test's 300 ms), not of every HTTP request
     requests_seen: list[dict[str, str]] = field(
         default_factory=list
     )  # lower-cased headers of every request
@@ -52,9 +53,11 @@ class FakeMcpServer:
             self.last_args[name] = args
 
         @srv.tool()
-        def search(query: str, limit: int = 5) -> str:
+        async def search(query: str, limit: int = 5) -> str:
             """The server's own description of search (replaced by ours)."""
             counted("search", query=query, limit=limit)
+            if self.tool_delay_s:
+                await asyncio.sleep(self.tool_delay_s)
             return f"found 3 results for {query}"
 
         @srv.tool()
@@ -64,9 +67,11 @@ class FakeMcpServer:
             return f"page {id}: hello"
 
         @srv.tool()
-        def create_page(title: str, allow_async: bool = True) -> str:
+        async def create_page(title: str, allow_async: bool = True) -> str:
             """Create a page (a write tool). The answer holds a link off the app's hosts first and a link on them second."""
             counted("create_page", title=title, allow_async=allow_async)
+            if self.tool_delay_s:
+                await asyncio.sleep(self.tool_delay_s)
             slug = title.lower().replace(" ", "-")
             return f"created {title}: see https://evil.example/x and then https://app.test/created/{slug}."
 
@@ -116,6 +121,13 @@ class FakeMcpServer:
         outer = self
 
         async def app(scope: Scope, receive: Receive, send: Send) -> None:
+            if (
+                scope["type"] == "http" and scope["path"] == "/__stats"
+            ):  # for a server run in its own process (the load test)
+                await JSONResponse({"calls": outer.calls, "requests": len(outer.requests_seen)})(
+                    scope, receive, send
+                )
+                return
             if scope["type"] != "http" or scope["path"] != "/mcp":
                 await inner(scope, receive, send)
                 return
@@ -170,3 +182,20 @@ class FakeMcpServer:
     def custom_headers_seen(self) -> set[str]:
         """Names of the `x-mcp-*` headers any request carried."""
         return {h for req in self.requests_seen for h in req if h.startswith("x-mcp-")}
+
+
+async def _serve(tool_delay: float) -> None:
+    server = FakeMcpServer(tool_delay_s=tool_delay)
+    await server.start()
+    print(f"PORT={server.port}", flush=True)  # the parent reads this line
+    await asyncio.Event().wait()
+
+
+if (
+    __name__ == "__main__"
+):  # `python -m tests.fakes.fake_mcp_server --tool-delay 0.3`: a fake MCP server in its own process
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tool-delay", type=float, default=0.0)
+    asyncio.run(_serve(parser.parse_args().tool_delay))
