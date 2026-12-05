@@ -6,6 +6,7 @@ as Free (1 connector, 0 writes) and a warning is logged once per process.
 """
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -24,8 +25,20 @@ _warned_missing = False
 
 
 class BillingGrpcClient:
-    def __init__(self, target: str, token: str, *, deadline_s: float = DEADLINE_S) -> None:
+    def __init__(
+        self,
+        target: str,
+        token: str,
+        *,
+        deadline_s: float = DEADLINE_S,
+        tls: bool = False,
+        ca_file: str | None = None,
+    ) -> None:
         self._target = target
+        self._tls = tls  # BILLING_GRPC_TLS: plain text on a private network by default; TLS when services span hosts
+        self._ca_file = (
+            ca_file  # the CA that signed billing's certificate (empty: the system roots)
+        )
         self._channel: grpc.aio.Channel | None = None
         self._stub: Any = None  # the generated stub's own typing does not cover aio calls
         self._token = token
@@ -35,7 +48,13 @@ class BillingGrpcClient:
         """The channel is made on first use, inside the serving event loop. uvicorn imports the app (and so builds
         this client) before its loop exists, and a grpc.aio channel is tied to the loop it was created in."""
         if self._stub is None:
-            self._channel = grpc.aio.insecure_channel(self._target)
+            if self._tls:
+                roots = Path(self._ca_file).read_bytes() if self._ca_file else None
+                self._channel = grpc.aio.secure_channel(
+                    self._target, grpc.ssl_channel_credentials(root_certificates=roots)
+                )
+            else:
+                self._channel = grpc.aio.insecure_channel(self._target)
             self._stub = billing_pb2_grpc.BillingInternalStub(self._channel)
         return self._stub
 

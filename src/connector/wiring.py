@@ -152,7 +152,12 @@ def build_container(settings: Settings) -> Container:
         settings.RATE_CONNECTS_PER_HOUR,
         settings.RATE_TOOL_LISTS_PER_MIN,
     )
-    billing = BillingGrpcClient(settings.BILLING_GRPC_TARGET, settings.CONN_BILLING_TOKEN)
+    billing = BillingGrpcClient(
+        settings.BILLING_GRPC_TARGET,
+        settings.CONN_BILLING_TOKEN,
+        tls=settings.BILLING_GRPC_TLS,
+        ca_file=settings.BILLING_GRPC_CA_FILE or None,
+    )
     plan_gate = PlanGate(billing, ValkeyLimitsCache(valkey, keys))
     tool_cache = ValkeyToolCache(valkey, keys)
     producer = KafkaProducer(settings.KAFKA_BOOTSTRAP_SERVERS)

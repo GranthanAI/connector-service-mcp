@@ -8,6 +8,7 @@ import base64
 import binascii
 import re
 from functools import lru_cache
+from pathlib import Path
 from urllib.parse import urlparse
 
 from pydantic import model_validator
@@ -95,6 +96,10 @@ class Settings(BaseSettings):
 
     # --- Billing ---
     BILLING_GRPC_TARGET: str = "127.0.0.1:50061"
+    BILLING_GRPC_TLS: bool = False  # plain text on a private network (as the other services do); true when services span hosts
+    BILLING_GRPC_CA_FILE: str = (
+        ""  # the CA that signed billing's certificate; empty = the system roots
+    )
     CONN_BILLING_TOKEN: str = DEV_BILLING_TOKEN
 
     # --- Limits ---
@@ -225,6 +230,14 @@ class Settings(BaseSettings):
             )
 
         require("BILLING_GRPC_TARGET", self.BILLING_GRPC_TARGET)
+        if (
+            self.BILLING_GRPC_TLS
+            and self.BILLING_GRPC_CA_FILE
+            and not Path(self.BILLING_GRPC_CA_FILE).is_file()
+        ):
+            problems.append(
+                "BILLING_GRPC_CA_FILE must be a readable file while BILLING_GRPC_TLS is true"
+            )
         if (
             require("CONN_BILLING_TOKEN", self.CONN_BILLING_TOKEN, DEV_BILLING_TOKEN)
             and len(self.CONN_BILLING_TOKEN) < 32
