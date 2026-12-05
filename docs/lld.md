@@ -1467,4 +1467,12 @@ The design changes made while building Phases 4 to 10 (from `reports/P4-report.m
 
 ### Measured numbers (P10a)
 
-MEASURED NUMBERS: filled in by the parent from reports/P10-report.md
+Three processes on one 12-core machine (fake MCP server with a 300 ms tool time, the service over real HTTP, the driver), 50 users with 1-2 s think time, 80% `tools/list` / 20% `tools/call`, 10 approvers, 60 s, 0 errors, every write ran exactly once, no audit row dropped in any run.
+
+| Replicas | list p50 / p95 / p99 (ms) | call p50 / p95 (ms) | call p95 minus 300 ms | approve p95 (ms) |
+| --- | --- | --- | --- | --- |
+| 1 | 51.5 / 298 / 456 | 556 / 2121 | 1821 | 1721 |
+| 2 | 29.4 / 62.1 / 95.4 | 453 / 573.5 | 273.5 | 1004 |
+| 3 | 41.9 / 131 / 253 | 519 / 705 | 405 | 1557 |
+
+One replica is CPU-bound (about 41 ms of client-side CPU per call; one process saturates near 30 requests/s of this mix). Two replicas meet the call target; the 30 ms list p95 target is not met in this harness. Three replicas are worse only because the load generator, the fake server, Postgres and Valkey share the same machine: not a service result. Session pool (P10b): not needed by the 400 ms rule at 2 replicas; owner decision, see reports/P10-report.md.

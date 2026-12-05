@@ -307,6 +307,12 @@ if __name__ == "__main__":
     parser.add_argument("--users", type=int, default=50)
     parser.add_argument("--approvers", type=int, default=10)
     parser.add_argument(
+        "--replicas",
+        type=int,
+        default=1,
+        help="service processes (like containers) sharing Postgres and Valkey",
+    )
+    parser.add_argument(
         "--delay", type=float, default=0.3, help="the fake app's tool time in seconds"
     )
     args = parser.parse_args()
