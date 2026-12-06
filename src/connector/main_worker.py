@@ -14,16 +14,16 @@ from connector.jobs.gauge import ConnectionGauge
 from connector.jobs.handlers import MAX_ATTEMPTS, load_all
 from connector.jobs.runner import JobRunner
 from connector.jobs.scheduler import Recurring, Scheduler
-from connector.platform.kafka.user_consumer import make_user_consumer
-from connector.platform.observability import configure_logging, init_sentry
-from connector.platform.settings import get_settings
-from connector.platform.wiring import build_container
-from connector.worker_health import (
+from connector.jobs.worker_health import (
     HealthServer,
     LagReporter,
     WorkerHealth,
     create_health_app,
 )
+from connector.platform.kafka.user_consumer import make_user_consumer
+from connector.platform.observability import configure_logging, init_sentry
+from connector.platform.settings import get_settings
+from connector.platform.wiring import build_container
 
 STOP_TIMEOUT_S = 20.0
 
