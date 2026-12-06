@@ -1,6 +1,6 @@
 """Owner-only live check against REAL GitHub. Skipped by default (marker `live`).
 
-Needs: `make dev` and `make worker` running, GITHUB_CLIENT_ID/SECRET from the "GranthanAI Connector (dev)" OAuth app in
+Needs: `make dev` and `make worker` running, CONNECTOR_GITHUB_CLIENT_ID/SECRET from the "GranthanAI Connector (dev)" OAuth app in
 .env, OAUTH_CALLBACK_URL=http://127.0.0.1:8011/connectors/v1/oauth/callback, billing-service accepting our token.
 
     uv run python -m pytest tests/live/test_github_live.py -m live -s -q

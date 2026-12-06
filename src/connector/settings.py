@@ -6,6 +6,7 @@ In production (ENV=prod) the service refuses to start with a development default
 
 import base64
 import binascii
+import os
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -13,6 +14,10 @@ from urllib.parse import urlparse
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from connector.connectors import auth_kinds
+from connector.connectors.manifest import scan
+from connector.domain.catalog import AppSpec
 
 DEV_DATABASE_URL = "postgresql+asyncpg://postgres:1234@127.0.0.1:5433/connector_db"
 DEV_ENCRYPTION_KEYS = "dev1:ZGV2LW9ubHktY29ubmVjdG9yLWtleS0wMTIzNDU2Nzg="
@@ -34,8 +39,8 @@ def _dev_host(host: str | None) -> bool:
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        hide_input_in_errors=True, env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+        hide_input_in_errors=True, env_file=".env", env_file_encoding="utf-8", extra="allow"
+    )  # extra="allow": the OAuth client env names come from connector.yaml, so they are not declared fields
 
     # --- Service ---
     ENV: str = "dev"  # "prod" turns on the production guard
@@ -65,7 +70,9 @@ class Settings(BaseSettings):
     KAFKA_DLQ_TOPIC: str = "connector.dlq"
 
     # --- Catalogue ---
-    CATALOG_PATH: str = "config/catalog.yaml"
+    CONNECTORS_DIR: str = (
+        "connectors"  # one folder per app (connector.yaml + tools.md), docs/ARCHITECTURE.md
+    )
     CONNECTOR_DISABLED_APPS: str = ""  # comma-separated app ids
 
     # --- Secrets and callers ---
@@ -89,10 +96,8 @@ class Settings(BaseSettings):
     OUTBOUND_TIMEOUT_S: float = 10.0
 
     # --- Apps ---
-    GITHUB_CLIENT_ID: str = ""  # GitHub is disabled when empty
-    GITHUB_CLIENT_SECRET: str = ""
-    NOTION_CLIENT_ID: str = ""  # empty: dynamic client registration
-    NOTION_CLIENT_SECRET: str = ""
+    # Each app's OAuth client is read from the two env vars its connectors/<id>/connector.yaml names
+    # (CONNECTOR_<ID>_CLIENT_ID / _SECRET by convention); see env_value() and client_credentials().
 
     # --- Billing ---
     BILLING_GRPC_TARGET: str = "127.0.0.1:50061"
@@ -138,6 +143,38 @@ class Settings(BaseSettings):
     @property
     def disabled_apps(self) -> frozenset[str]:
         return frozenset(a.strip() for a in self.CONNECTOR_DISABLED_APPS.split(",") if a.strip())
+
+    def env_value(self, name: str) -> str:
+        """An environment value by name, for names that only a connector.yaml knows: the process environment, else
+        what the .env file or Settings(...) gave (pydantic keeps those undeclared values as extras). Empty when unset."""
+        if value := os.environ.get(name, "").strip():
+            return value
+        for key, value in (self.model_extra or {}).items():
+            if key.upper() == name.upper() and value is not None:
+                return str(value).strip()
+        return ""
+
+    def legacy_client_names(self, app_id: str) -> tuple[str, str]:
+        """The env names the first releases used for every app: <ID>_CLIENT_ID / <ID>_CLIENT_SECRET. Still read, for
+        one more release, when the names connector.yaml gives are empty (a startup warning says so)."""
+        prefix = app_id.upper()
+        return f"{prefix}_CLIENT_ID", f"{prefix}_CLIENT_SECRET"
+
+    def client_credentials(self, app: AppSpec) -> tuple[str, str]:
+        """(client id, client secret) for an app: the env names its connector.yaml declares, else the legacy names."""
+        legacy_id, legacy_secret = self.legacy_client_names(app.app_id)
+        client_id = self.env_value(app.client_id_env) or self.env_value(legacy_id)
+        secret = self.env_value(app.client_secret_env) or self.env_value(legacy_secret)
+        return client_id, secret
+
+    def legacy_client_env_in_use(self, app: AppSpec) -> list[tuple[str, str]]:
+        """[(old name, new name)] for each client env var that is only set under its legacy name."""
+        legacy_id, legacy_secret = self.legacy_client_names(app.app_id)
+        used = []
+        for old, new in ((legacy_id, app.client_id_env), (legacy_secret, app.client_secret_env)):
+            if old != new and self.env_value(old) and not self.env_value(new):
+                used.append((old, new))
+        return used
 
     def validate_production(self) -> list[str]:
         """Everything wrong with this configuration for production. Empty list = fine."""
@@ -221,13 +258,7 @@ class Settings(BaseSettings):
                 )
                 break
 
-        github_enabled = "github" not in self.disabled_apps
-        if github_enabled and (
-            not self.GITHUB_CLIENT_ID.strip() or not self.GITHUB_CLIENT_SECRET.strip()
-        ):
-            problems.append(
-                "GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET must be set while GitHub is enabled"
-            )
+        problems.extend(self._connector_problems())
 
         require("BILLING_GRPC_TARGET", self.BILLING_GRPC_TARGET)
         if (
@@ -243,6 +274,27 @@ class Settings(BaseSettings):
             and len(self.CONN_BILLING_TOKEN) < 32
         ):
             problems.append("CONN_BILLING_TOKEN must be at least 32 characters")
+        return problems
+
+    def _connector_problems(self) -> list[str]:
+        """Every enabled connector whose sign-in kind needs an OAuth client from the environment must have both vars."""
+        problems: list[str] = []
+        root = Path(self.CONNECTORS_DIR)
+        if not root.is_dir():
+            return [f"CONNECTORS_DIR {self.CONNECTORS_DIR!r} must be a folder of connectors"]
+        for stub in scan(root):
+            kind = auth_kinds.DICT.get(stub.auth_kind)
+            if not stub.enabled or stub.app_id in self.disabled_apps or kind is None:
+                continue  # an unknown kind is reported by the loader, which names the file
+            if not kind.client_from_env:
+                continue
+            legacy_id, legacy_secret = self.legacy_client_names(stub.app_id)
+            if not (self.env_value(stub.client_id_env) or self.env_value(legacy_id)) or not (
+                self.env_value(stub.client_secret_env) or self.env_value(legacy_secret)
+            ):
+                problems.append(
+                    f"{stub.client_id_env} and {stub.client_secret_env} must be set while the {stub.app_id} connector is enabled"
+                )
         return problems
 
     @model_validator(mode="after")

@@ -9,6 +9,7 @@ import asyncio
 from collections.abc import Mapping
 from typing import Any
 
+from connector.adapters.http.outbound import OutboundHttp
 from connector.adapters.mcp.mapping import map_result, map_tool, translate
 from connector.adapters.mcp.session_factory import HttpOutcome, PerCallSessionFactory
 from connector.app.records import RemoteResult, RemoteTool
@@ -23,6 +24,11 @@ LIST_TIMEOUT_S = 4.0
 class RemoteMcpAdapter:
     def __init__(self, factory: PerCallSessionFactory) -> None:
         self._factory = factory
+
+    @classmethod
+    def build(cls, outbound: "OutboundHttp") -> "RemoteMcpAdapter":
+        """How the registry (connector/connectors/adapters.py) makes every adapter: from the shared outbound client."""
+        return cls(PerCallSessionFactory(outbound))
 
     async def list_tools(self, app: AppSpec, token: TokenSet) -> list[RemoteTool]:
         outcome = HttpOutcome()

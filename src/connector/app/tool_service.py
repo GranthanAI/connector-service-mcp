@@ -44,7 +44,7 @@ from connector.app.records import (
 )
 from connector.app.token_service import TokenService
 from connector.domain.calendar import seconds_until_ist_midnight
-from connector.domain.catalog import AdapterKind, AppSpec, Catalog, Risk
+from connector.domain.catalog import AppSpec, Catalog, Risk
 from connector.domain.connection import ConnStatus
 from connector.domain.errors import (
     AppAuthError,
@@ -68,7 +68,9 @@ from connector.domain.schemas import trim_schema, validate_args
 
 log = structlog.get_logger("connector.tools")
 USER_LIST_TTL_S = 300
-PARTIAL_LIST_TTL_S = 15  # a list with an app missing because it failed to answer: asked again soon, not in 5 minutes
+PARTIAL_LIST_TTL_S = (
+    15  # a list with an app missing because it failed to answer: asked again soon, not in 5 minutes
+)
 PER_APP_LIST_TIMEOUT_S = 4.0
 DESCRIPTION_MAX = 300
 CALLS_IN_FLIGHT = 3
@@ -106,7 +108,7 @@ class ToolFetcher:
     def __init__(
         self,
         catalog: Catalog,
-        adapters: Mapping[AdapterKind, ConnectorAdapter],
+        adapters: Mapping[str, ConnectorAdapter],
         token_service: TokenService,
         tool_cache: ToolCache,
         guard: AppGuard,
@@ -233,7 +235,10 @@ class ListUserTools:
         ordered = self._order(by_app)[: self._max_tools]
         incomplete = any(missing for _, missing in results)
         await self._cache.set_user_tools(
-            user_id, ordered, PARTIAL_LIST_TTL_S if incomplete else USER_LIST_TTL_S, generation=generation
+            user_id,
+            ordered,
+            PARTIAL_LIST_TTL_S if incomplete else USER_LIST_TTL_S,
+            generation=generation,
         )
         return ordered
 
@@ -251,7 +256,12 @@ class ListUserTools:
         except (ConnectorError, TimeoutError) as exc:  # this app only
             code = exc.code if isinstance(exc, ConnectorError) else "TIMEOUT"
             stale = self._fetcher.last_good(conn)
-            log.warning("tools_list_failed", app_id=app.app_id, code=code, served_last_good=stale is not None)
+            log.warning(
+                "tools_list_failed",
+                app_id=app.app_id,
+                code=code,
+                served_last_good=stale is not None,
+            )
             if stale is None:
                 return [], True
             return self._expose(app, stale, writes, conn.account_label), True
@@ -312,7 +322,7 @@ class CallTool:
         uow_factory: Callable[[], UnitOfWork],
         plan_gate: PlanGate,
         token_service: TokenService,
-        adapters: Mapping[AdapterKind, ConnectorAdapter],
+        adapters: Mapping[str, ConnectorAdapter],
         guard: AppGuard,
         rate_limiter: RateLimiter,
         concurrency: ConcurrencyLimiter,

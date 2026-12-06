@@ -5,19 +5,14 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-from connector.adapters.catalog.yaml_loader import load_catalog
 from connector.adapters.http.outbound import OutboundHttp
 from connector.adapters.ids import Uuid7Generator
 from connector.adapters.kafka.producer import KafkaProducer
 from connector.adapters.mcp.remote_adapter import RemoteMcpAdapter
 from connector.adapters.mcp.session_factory import PerCallSessionFactory
 from connector.adapters.metrics import PrometheusMetrics
-from connector.adapters.oauth.account_info import (
-    AccountInfoRouter,
-    GitHubAccountInfo,
-    IdentityAccountInfo,
-)
-from connector.adapters.oauth.client_store import StaticClientResolver
+from connector.adapters.oauth.account_info import AccountInfoRouter
+from connector.adapters.oauth.client_store import EnvClientResolver
 from connector.adapters.oauth.discovery import OAuthMetadataDiscovery
 from connector.adapters.oauth.registration import ClientResolver
 from connector.adapters.oauth.token_client import TokenClient
@@ -63,7 +58,9 @@ from connector.app.purge import PurgeUser
 from connector.app.rekey import ReencryptOldKeys
 from connector.app.token_service import TokenService
 from connector.app.tool_service import CallTool, ListUserTools, ToolFetcher
-from connector.domain.catalog import AdapterKind, Catalog
+from connector.connectors.loader import load_catalog
+from connector.connectors.registry import build_registry
+from connector.domain.catalog import Catalog
 from connector.jobs.handlers import JobDeps
 from connector.settings import Settings
 from connector.wiring import Container
@@ -92,14 +89,19 @@ ADMIN_TOKEN = "admin-token-0123456789abcdef0123456789abcdef"
 CALLBACK_URL = "http://127.0.0.1:8011/connectors/v1/oauth/callback"
 
 
+def catalog_version() -> str:
+    """The version of the real connectors/ folder (a hash of its files), as the service reports it."""
+    return load_catalog(ROOT / "connectors").version
+
+
 def make_settings(**over: object) -> Settings:
     base: dict[str, object] = {
         "GATEWAY_SHARED_SECRET": f"{GATEWAY_SECRET},{GATEWAY_SECRET_NEW}",
         "INTERNAL_SERVICE_TOKENS": f"llm:{LLM_TOKEN},admin:{ADMIN_TOKEN}",
-        "CATALOG_PATH": str(ROOT / "config" / "catalog.yaml"),
+        "CONNECTORS_DIR": str(ROOT / "connectors"),
         "READY_PROBE_TIMEOUT_SECONDS": 0.2,
-        "GITHUB_CLIENT_ID": "test-client-id",
-        "GITHUB_CLIENT_SECRET": "test-client-secret",
+        "CONNECTOR_GITHUB_CLIENT_ID": "test-client-id",
+        "CONNECTOR_GITHUB_CLIENT_SECRET": "test-client-secret",
         "OAUTH_CALLBACK_URL": CALLBACK_URL,
     }
     return Settings(_env_file=None, **{**base, **over})  # type: ignore[arg-type]
@@ -140,7 +142,7 @@ def make_container(
     cipher = cipher or FakeCipher()
     tool_cache = tool_cache or FakeToolCache()
     ids = Uuid7Generator()
-    catalog = catalog or load_catalog(settings.CATALOG_PATH, settings.disabled_apps)
+    catalog = catalog or load_catalog(settings.CONNECTORS_DIR, settings.disabled_apps)
     if (
         oauth_base_url is not None
     ):  # point GitHub at the fake server (http on 127.0.0.1 is allowed in tests only)
@@ -154,11 +156,13 @@ def make_container(
     rate_limiter = rate_limiter or FakeRateLimiter()
     lock = lock or FakeLock()
     outbound = OutboundHttp(5.0, allow_loopback_http=True)
-    discovery = discovery or OAuthMetadataDiscovery(outbound, meta_cache)
+    registry = build_registry(outbound)
+    discovery = discovery or OAuthMetadataDiscovery(registry.auth_kinds, meta_cache)
     keys = keys or KeyBuilder()
     clients = clients or ClientResolver(
         settings,
-        StaticClientResolver(settings),
+        EnvClientResolver(settings),
+        registry.auth_kinds,
         discovery,
         outbound,
         uow_factory,
@@ -167,7 +171,9 @@ def make_container(
         keys.dcr_lock,
         clock,
     )
-    token_endpoint = token_endpoint or TokenClient(outbound, clock, settings.oauth_callback_url)
+    token_endpoint = token_endpoint or TokenClient(
+        outbound, clock, settings.oauth_callback_url, registry.auth_kinds, registry.revokers
+    )
     metrics = metrics or PrometheusMetrics()
     token_service = TokenService(
         uow_factory, cipher, lock, keys.refresh_lock, clients, discovery, token_endpoint, clock, ids, metrics, tool_cache, catalog
@@ -187,11 +193,7 @@ def make_container(
     )
     audit = audit or FakeAuditSink()
     guard = guard or ResilienceGuard(clock, settings.APP_MAX_CONCURRENCY)
-    adapters = {
-        AdapterKind.REMOTE_MCP: RemoteMcpAdapter(
-            PerCallSessionFactory(outbound, record_headers=True)
-        )
-    }
+    adapters = {"remote_mcp": RemoteMcpAdapter(PerCallSessionFactory(outbound, record_headers=True))}
     concurrency = concurrency or FakeConcurrencyLimiter()
     fetcher = ToolFetcher(catalog, adapters, token_service, tool_cache, guard)
     list_tools = ListUserTools(
@@ -268,7 +270,7 @@ def make_container(
         complete_connect=CompleteConnect(
             deps,
             token_endpoint=token_endpoint,
-            account_info=AccountInfoRouter(GitHubAccountInfo(outbound), IdentityAccountInfo()),
+            account_info=AccountInfoRouter(registry.account_sources),
             cipher=cipher,
             tool_cache=tool_cache,
             warm_up=list_tools if warm_up else None,
@@ -301,7 +303,8 @@ def point_github_at(catalog: Catalog, base_url: str, **overrides: object) -> Cat
     values: dict[str, object] = {
         "authorize_url": f"{base_url}/login/oauth/authorize",
         "token_url": f"{base_url}/login/oauth/access_token",
-        "api_base_url": base_url,
+        "account": replace(catalog.app("github").account, url=f"{base_url}/user"),
+        "revoke_url": f"{base_url}/applications/{{client_id}}/grant",
         "allowed_hosts": frozenset({"127.0.0.1"}),
         **overrides,
     }

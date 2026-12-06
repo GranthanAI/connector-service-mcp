@@ -8,11 +8,11 @@ from uuid import UUID, uuid4
 import pytest
 import structlog
 
-from connector.adapters.catalog.yaml_loader import load_catalog
 from connector.adapters.ids import SequentialIds
 from connector.app.aad import aad_credentials
 from connector.app.records import ConnectionRecord, CredentialRecord
 from connector.app.token_service import TokenService
+from connector.connectors.loader import load_catalog
 from connector.domain.connection import ConnStatus
 from connector.domain.errors import (
     AppRateLimited,
@@ -37,7 +37,7 @@ from tests.support.clock import FrozenClock
 from tests.support.containers import ROOT
 
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
-CATALOG = load_catalog(ROOT / "config" / "catalog.yaml")
+CATALOG = load_catalog(ROOT / "connectors")
 
 
 class DeniedLock:

@@ -126,6 +126,13 @@ source_modules = ["connector.api"]
 forbidden_modules = ["connector.adapters"]
 
 [[tool.importlinter.contracts]]
+name = "domain, app and jobs do not import the connector strategies"
+type = "forbidden"
+allow_indirect_imports = true  # wiring.py and settings.py are the sanctioned bridges
+source_modules = ["connector.domain", "connector.app", "connector.jobs"]
+forbidden_modules = ["connector.connectors"]
+
+[[tool.importlinter.contracts]]
 name = "generated protobuf only in the billing adapter"
 type = "forbidden"
 allow_indirect_imports = true  # wiring.py is the sanctioned bridge to adapters

@@ -6,7 +6,6 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from connector.adapters.catalog.yaml_loader import load_catalog
 from connector.adapters.ids import SequentialIds
 from connector.app.aad import aad_action_args, aad_action_result
 from connector.app.actions import (
@@ -20,6 +19,7 @@ from connector.app.actions import (
 )
 from connector.app.context import RequestContext
 from connector.app.records import ActionRecord, ConnectionRecord
+from connector.connectors.loader import load_catalog
 from connector.domain.actions import ActionStatus
 from connector.domain.connection import ConnStatus
 from connector.domain.errors import (
@@ -35,7 +35,7 @@ from tests.support.clock import FrozenClock
 from tests.support.containers import ROOT
 
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)  # 14:30 IST
-CATALOG = load_catalog(ROOT / "config" / "catalog.yaml")
+CATALOG = load_catalog(ROOT / "connectors")
 GITHUB = CATALOG.app("github")
 
 

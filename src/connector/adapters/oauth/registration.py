@@ -1,7 +1,7 @@
 """OAuth clients for every app: `ClientResolver` (static clients from settings, dynamically registered ones from the
 database) and the dynamic registration itself (RFC 7591).
 
-Rules that come from how apps treat grants (Notion's MCP client guide):
+Rules that come from how apps treat grants (the MCP client guides of apps with dynamic registration):
 - A dynamically registered client is registered ONCE and stored per (app, client id), with one marked current. A
   re-registration orphans the grants made under the old client, and a refresh with a client id that differs from the
   original grant is `invalid_grant`. So registration never happens automatically after the first time:
@@ -9,22 +9,29 @@ Rules that come from how apps treat grants (Notion's MCP client guide):
   and the owner runs `scripts/oauth_client.py register` on purpose.
 - Registration is serialised by the `dcr` lock, so two first connects at once register one client.
 - It sends every redirect URI we will use (OAUTH_CALLBACK_URL plus OAUTH_EXTRA_REDIRECT_URIS).
-- No registration endpoint in the metadata: manual credentials from settings (`{APP}_CLIENT_ID/SECRET`) are stored as
+- No registration endpoint in the metadata: manual credentials from settings (the two env vars connector.yaml names) are stored as
   a `manual` client; with neither, the app is APP_MISCONFIGURED.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any
 
 import structlog
 
 from connector.adapters.http.outbound import OutboundHttp
-from connector.adapters.oauth.client_store import StaticClientResolver
+from connector.adapters.oauth.client_store import EnvClientResolver
 from connector.app.aad import aad_oauth_client
-from connector.app.ports import Clock, DistributedLock, OAuthDiscovery, SecretCipher, UnitOfWork
+from connector.app.ports import (
+    AuthStrategy,
+    Clock,
+    DistributedLock,
+    OAuthDiscovery,
+    SecretCipher,
+    UnitOfWork,
+)
 from connector.app.records import AuthServerMeta, OAuthClient, OAuthClientRecord
-from connector.domain.catalog import AppSpec, AuthKind
+from connector.domain.catalog import AppSpec
 from connector.domain.errors import AppMisconfigured, AppUnavailable
 from connector.settings import Settings
 
@@ -35,7 +42,8 @@ class ClientResolver:
     def __init__(
         self,
         settings: Settings,
-        static: StaticClientResolver,
+        static: EnvClientResolver,
+        auth_kinds: Mapping[str, AuthStrategy],
         discovery: OAuthDiscovery,
         outbound: OutboundHttp,
         uow_factory: Callable[[], UnitOfWork],
@@ -46,6 +54,7 @@ class ClientResolver:
     ) -> None:
         self._settings = settings
         self._static = static
+        self._kinds = auth_kinds
         self._discovery = discovery
         self._outbound = outbound
         self._uow_factory = uow_factory
@@ -56,13 +65,19 @@ class ClientResolver:
 
     # --- OAuthClientResolver ---
 
+    def _from_env(self, app: AppSpec) -> bool:
+        kind = self._kinds.get(app.auth)
+        if kind is None:
+            raise AppMisconfigured(f"unknown sign-in kind {app.auth!r}")
+        return kind.client_from_env
+
     def is_configured(self, app: AppSpec) -> bool:
-        if app.auth is AuthKind.OAUTH_DISCOVERY:
+        if not self._from_env(app):
             return True  # discovery and registration need no configuration
         return self._static.is_configured(app)
 
     async def client_for(self, app: AppSpec) -> OAuthClient:
-        if app.auth is AuthKind.OAUTH_STATIC:
+        if self._from_env(app):
             client = await self._static.client_for(app)
             return client
         async with self._uow_factory() as uow:
@@ -73,7 +88,7 @@ class ClientResolver:
         return self._to_client(rec)
 
     async def client_by_id(self, app: AppSpec, client_id: str | None) -> OAuthClient | None:
-        if app.auth is AuthKind.OAUTH_STATIC:
+        if self._from_env(app):
             current = (
                 await self._static.client_for(app) if self._static.is_configured(app) else None
             )
@@ -203,9 +218,7 @@ class ClientResolver:
     def _manual(
         self, app: AppSpec, meta: AuthServerMeta, uris: list[str], now: datetime
     ) -> OAuthClientRecord:
-        prefix = app.app_id.upper()
-        client_id = str(getattr(self._settings, f"{prefix}_CLIENT_ID", "") or "").strip()
-        secret = str(getattr(self._settings, f"{prefix}_CLIENT_SECRET", "") or "").strip()
+        client_id, secret = self._settings.client_credentials(app)
         if not client_id:
             raise AppMisconfigured(
                 "the app has no registration endpoint and no manual client is configured"

@@ -5,9 +5,8 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from connector.adapters.catalog.yaml_loader import load_catalog
 from connector.adapters.ids import SequentialIds
-from connector.adapters.oauth.client_store import StaticClientResolver
+from connector.adapters.oauth.client_store import EnvClientResolver
 from connector.app.aad import aad_credentials, aad_job_payload
 from connector.app.catalog_service import ListApps
 from connector.app.connections import Disconnect, ListConnections
@@ -15,6 +14,7 @@ from connector.app.context import RequestContext
 from connector.app.deleted_users import DeletedUsers
 from connector.app.plan_gate import PlanGate
 from connector.app.records import ConnectionRecord, CredentialRecord, Sealed
+from connector.connectors.loader import load_catalog
 from connector.domain.connection import ConnStatus
 from connector.domain.errors import NotConnected
 from connector.domain.limits import PlanLimits
@@ -31,7 +31,7 @@ from tests.support.clock import FrozenClock
 from tests.support.containers import ROOT, make_settings
 
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
-CATALOG = load_catalog(ROOT / "config" / "catalog.yaml")
+CATALOG = load_catalog(ROOT / "connectors")
 
 
 class World:
@@ -49,7 +49,7 @@ class World:
             CATALOG,
             self.uow,
             PlanGate(self.ent, FakeLimitsCache()),
-            StaticClientResolver(make_settings()),
+            EnvClientResolver(make_settings()),
             DeletedUsers(self.uow, FakeDeletedUserCache()),
         )
         self.list_connections = ListConnections(

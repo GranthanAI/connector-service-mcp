@@ -813,6 +813,11 @@ class FakeDiscovery:
             token_endpoint=app.token_url or "https://auth.example/token",
         )
 
+    def authorize_params(self, app: AppSpec, meta: AuthServerMeta) -> dict[str, str]:
+        from connector.connectors.auth_kinds import DICT
+
+        return DICT[app.auth](None).authorize_params(app, meta)  # type: ignore[no-any-return]
+
 
 class FakeTokenEndpoint:
     """exchange() returns `tokens` (or raises `fail`); records what it was called with; revoke() is recorded."""

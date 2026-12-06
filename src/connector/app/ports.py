@@ -405,6 +405,38 @@ class OAuthMetaCache(Protocol):
 class OAuthDiscovery(Protocol):
     async def discover(self, app: AppSpec) -> AuthServerMeta: ...
 
+    def authorize_params(self, app: AppSpec, meta: AuthServerMeta) -> dict[str, str]:
+        """The sign-in kind's own query parameters for the authorize URL (scope, resource)."""
+        ...
+
+
+class AuthStrategy(Protocol):
+    """A sign-in kind (connector.yaml `auth.kind`); the implementations are in connector/connectors/auth_kinds.py."""
+
+    name: str
+    client_from_env: (
+        bool  # True: the OAuth client is the two env vars the yaml names; False: registered, stored
+    )
+    public_client: (
+        bool  # True: standard exchange (grant_type sent, a secret only if the client has one)
+    )
+    default_send_resource: bool
+    cacheable: bool  # the discovered endpoints may be cached
+    required_fields: tuple[str, ...]  # `auth:` fields connector.yaml must give
+
+    async def discover(self, app: AppSpec) -> AuthServerMeta: ...
+    def authorize_params(self, app: AppSpec, meta: AuthServerMeta) -> dict[str, str]: ...
+
+
+class RevokeStrategy(Protocol):
+    """A way of revoking a grant at the app (connector.yaml `revoke.kind`): connector/connectors/revoke_kinds.py."""
+
+    requires_url: bool
+
+    async def revoke(
+        self, app: AppSpec, client: OAuthClient, meta: AuthServerMeta, token: TokenSet
+    ) -> None: ...
+
 
 class OAuthClientResolver(Protocol):
     def is_configured(self, app: AppSpec) -> bool:
@@ -438,7 +470,7 @@ class AccountInfo(Protocol):
 
 
 class ConnectorAdapter(Protocol):
-    """One per AdapterKind."""
+    """One per adapter kind (connector.yaml `mcp.adapter`)."""
 
     async def list_tools(self, app: AppSpec, token: TokenSet) -> list[RemoteTool]: ...
     async def call_tool(

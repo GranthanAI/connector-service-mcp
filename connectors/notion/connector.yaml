@@ -1,0 +1,44 @@
+# Notion: search and read pages through Notion's remote MCP server.
+# Validated against connectors/connector.schema.json at start; a bad file stops the service and the message names it.
+# The text the model and the user read for each tool is in tools.md next to this file.
+# A tool the server offers that is not listed here is never shown or called. Its `description` (tools.md) REPLACES the
+# server's. The write tool's name and the paths in summary_template are placeholders until the owner confirms the real
+# schemas with tests/live/test_list_tools_live.py; the paths follow Notion's documented shape.
+id: notion
+name: Notion
+enabled: true
+description: Search and read your Notion pages.
+icon: notion
+# no manage_url: Notion has no page for removing an app, so the frontend says where to look (Settings -> Connections)
+
+auth:
+  kind: oauth_discovery # protected-resource metadata -> auth server metadata -> dynamic client registration
+  # Only used when the server offers no dynamic registration; optional for this kind.
+  client_id_env: CONNECTOR_NOTION_CLIENT_ID
+  client_secret_env: CONNECTOR_NOTION_CLIENT_SECRET
+  send_resource: true
+  extra_params: { prompt: consent }
+
+account: # Notion names the workspace in the token response
+  from: token_response
+  label: workspace_name
+  ref: workspace_id
+
+revoke:
+  kind: none # Notion documents no revocation endpoint: the user removes GranthanAI in Notion's own settings
+
+mcp:
+  adapter: remote_mcp
+  url: https://mcp.notion.com/mcp
+  allowed_hosts: [notion.com, mcp.notion.com, api.notion.com]
+
+tools:
+  notion-search:
+    risk: read
+    user_selectable: true
+  notion-fetch:
+    risk: read
+  notion-create-pages:
+    risk: write
+    summary_template: 'Create a Notion page "{pages.0.properties.title}"'
+    forced_args: { allow_async: false } # the page exists when the call returns, not later

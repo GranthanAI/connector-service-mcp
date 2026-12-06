@@ -143,7 +143,7 @@ async def test_no_registration_endpoint_falls_back_to_the_manual_client(
     app_engine: AsyncEngine, valkey_box: infra.ValkeySandbox
 ) -> None:
     async with notion_env(
-        app_engine, valkey_box, NOTION_CLIENT_ID="manual-id", NOTION_CLIENT_SECRET="manual-secret"
+        app_engine, valkey_box, CONNECTOR_NOTION_CLIENT_ID="manual-id", CONNECTOR_NOTION_CLIENT_SECRET="manual-secret"
     ) as env:
         env.server.registration_enabled = False
         env.server.registered["manual-id"] = {

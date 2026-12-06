@@ -43,7 +43,7 @@ from connector.app.purge import PurgeUser
 from connector.app.rekey import ReencryptOldKeys
 from connector.app.token_service import TokenService
 from connector.app.tool_service import CallTool, ListUserTools, ToolFetcher
-from connector.domain.catalog import AdapterKind, Catalog
+from connector.domain.catalog import Catalog
 from connector.jobs.handlers import JobDeps
 from connector.settings import Settings
 
@@ -99,25 +99,41 @@ class Container:
             await closer()
 
 
+def warn_about_old_settings(settings: Settings, catalog: Catalog) -> None:
+    """One release of grace for the env names the first versions used (docs/ARCHITECTURE.md, "Settings")."""
+    import structlog
+
+    log = structlog.get_logger("connector.settings")
+    for app in catalog.apps.values():
+        for old, new in settings.legacy_client_env_in_use(app):
+            log.warning(
+                "deprecated_env_name",
+                app_id=app.app_id,
+                old=old,
+                new=new,
+                hint=f"rename {old} to {new}; the old name stops working in the next release",
+            )
+    if settings.env_value("CATALOG_PATH"):
+        log.warning(
+            "deprecated_env_name",
+            old="CATALOG_PATH",
+            new="CONNECTORS_DIR",
+            hint="config/catalog.yaml is gone; apps are folders under connectors/ and CATALOG_PATH is ignored",
+        )
+
+
 def build_container(settings: Settings) -> Container:
     from connector.adapters.audit.batch_writer import AuditBatchWriter
     from connector.adapters.billing.grpc_client import BillingGrpcClient
-    from connector.adapters.catalog.yaml_loader import load_catalog
     from connector.adapters.crypto.aesgcm_cipher import AesGcmCipher
     from connector.adapters.db.engine import make_engine
     from connector.adapters.db.uow import SqlUnitOfWork
     from connector.adapters.http.outbound import OutboundHttp
     from connector.adapters.ids import Uuid7Generator
     from connector.adapters.kafka.tool_called import ToolCalledPublisher
-    from connector.adapters.mcp.remote_adapter import RemoteMcpAdapter
-    from connector.adapters.mcp.session_factory import PerCallSessionFactory
     from connector.adapters.metrics import PrometheusMetrics
-    from connector.adapters.oauth.account_info import (
-        AccountInfoRouter,
-        GitHubAccountInfo,
-        IdentityAccountInfo,
-    )
-    from connector.adapters.oauth.client_store import StaticClientResolver
+    from connector.adapters.oauth.account_info import AccountInfoRouter
+    from connector.adapters.oauth.client_store import EnvClientResolver
     from connector.adapters.oauth.discovery import OAuthMetadataDiscovery
     from connector.adapters.oauth.registration import ClientResolver
     from connector.adapters.oauth.token_client import TokenClient
@@ -137,10 +153,13 @@ def build_container(settings: Settings) -> Container:
     )
     from connector.adapters.valkey.tool_cache import ValkeyToolCache
     from connector.adapters.valkey.write_counter import ValkeyWriteCounterStore
+    from connector.connectors.loader import load_catalog
+    from connector.connectors.registry import build_adapters, build_registry
 
     catalog = load_catalog(
-        settings.CATALOG_PATH, settings.disabled_apps
-    )  # a bad catalogue stops the start
+        settings.CONNECTORS_DIR, settings.disabled_apps
+    )  # a bad connectors/ folder stops the start (the message names the file)
+    warn_about_old_settings(settings, catalog)
     cipher = AesGcmCipher.from_config(settings.CONNECTOR_ENCRYPTION_KEYS)  # bad keys stop the start
     engine = make_engine(settings)
     valkey = make_client(settings.VALKEY_URL)
@@ -165,20 +184,18 @@ def build_container(settings: Settings) -> Container:
     def uow_factory() -> UnitOfWork:
         return SqlUnitOfWork(engine)
 
-    adapters = {
-        AdapterKind.REMOTE_MCP: RemoteMcpAdapter(
-            PerCallSessionFactory(OutboundHttp(settings.OUTBOUND_TIMEOUT_S))
-        )
-    }
+    outbound = OutboundHttp(settings.OUTBOUND_TIMEOUT_S)
+    registry = build_registry(outbound)
+    adapters = build_adapters(catalog, outbound)
     guard = ResilienceGuard(clock, settings.APP_MAX_CONCURRENCY)
     audit = AuditBatchWriter(uow_factory, ToolCalledPublisher(producer))
 
-    outbound = OutboundHttp(settings.OUTBOUND_TIMEOUT_S)
     lock = ValkeyLock(valkey)
-    discovery = OAuthMetadataDiscovery(outbound, ValkeyOAuthMetaCache(valkey, keys))
+    discovery = OAuthMetadataDiscovery(registry.auth_kinds, ValkeyOAuthMetaCache(valkey, keys))
     clients = ClientResolver(
         settings,
-        StaticClientResolver(settings),
+        EnvClientResolver(settings),
+        registry.auth_kinds,
         discovery,
         outbound,
         uow_factory,
@@ -187,7 +204,9 @@ def build_container(settings: Settings) -> Container:
         keys.dcr_lock,
         clock,
     )
-    token_endpoint = TokenClient(outbound, clock, settings.oauth_callback_url)
+    token_endpoint = TokenClient(
+        outbound, clock, settings.oauth_callback_url, registry.auth_kinds, registry.revokers
+    )
     metrics = PrometheusMetrics()
     token_service = TokenService(
         uow_factory,
@@ -292,7 +311,7 @@ def build_container(settings: Settings) -> Container:
         complete_connect=CompleteConnect(
             deps,
             token_endpoint=token_endpoint,
-            account_info=AccountInfoRouter(GitHubAccountInfo(outbound), IdentityAccountInfo()),
+            account_info=AccountInfoRouter(registry.account_sources),
             cipher=cipher,
             tool_cache=tool_cache,
             warm_up=list_tools,  # P6h: a connected user's tool list is ready before the first chat message

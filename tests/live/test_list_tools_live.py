@@ -5,7 +5,7 @@ Run after connecting an account with scripts/dev_connect.py (it prints the user 
     LIVE_USER_ID=<uuid> uv run python -m pytest tests/live/test_list_tools_live.py -m live -s -q
 
 `test_print_real_tool_names` prints what each remote server offers next to the catalogue, so the placeholder GitHub
-names in config/catalog.yaml (P6g) can be replaced with the real ones. Nothing here writes to either app.
+names in connectors/github/connector.yaml (P6g) can be replaced with the real ones. Nothing here writes to either app.
 """
 
 import asyncio

@@ -43,7 +43,7 @@ from connector.app.records import (
     OAuthStatePayload,
 )
 from connector.app.revoke_queue import queue_revoke
-from connector.domain.catalog import AppSpec, AuthKind, Catalog
+from connector.domain.catalog import AppSpec, Catalog
 from connector.domain.connection import Connection, ConnEvent, ConnStatus
 from connector.domain.errors import (
     AlreadyConnected,
@@ -199,13 +199,7 @@ async def _authorize_url(
         "code_challenge": pkce.challenge,
         "code_challenge_method": "S256",
     }
-    if app.auth is AuthKind.OAUTH_DISCOVERY:
-        if meta.scopes_supported:  # a scope only when the server lists some
-            params["scope"] = " ".join(meta.scopes_supported)
-        if app.send_resource and app.mcp_url:
-            params["resource"] = app.mcp_url
-    elif app.scopes:
-        params["scope"] = " ".join(app.scopes)
+    params.update(d.discovery.authorize_params(app, meta))
     params.update(app.authorize_extra_params)
     d.metrics.oauth(app.app_id, "reconnect_started" if connection_id else "started")
     return f"{meta.authorization_endpoint}?{urlencode(params)}"

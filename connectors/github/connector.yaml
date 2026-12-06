@@ -1,0 +1,65 @@
+# GitHub: search repositories, files, code and issues through GitHub's remote MCP server.
+# Validated against connectors/connector.schema.json at start; a bad file stops the service and the message names it.
+# The text the model and the user read for each tool is in tools.md next to this file.
+# Tool names are the real ones of GitHub's remote MCP server (checked with tests/live/test_list_tools_live.py). The
+# X-MCP-Tools header follows the read tools below automatically, so fixing a name here is the whole change.
+id: github
+name: GitHub
+enabled: true
+description: Search your repositories, files and issues.
+icon: github
+manage_url: https://github.com/settings/applications
+
+auth:
+  kind: oauth_static # the OAuth app's endpoints are fixed (below); the client is the two env vars
+  client_id_env: CONNECTOR_GITHUB_CLIENT_ID
+  client_secret_env: CONNECTOR_GITHUB_CLIENT_SECRET
+  authorize_url: https://github.com/login/oauth/authorize
+  token_url: https://github.com/login/oauth/access_token
+  scopes: [read:user, repo]
+
+account: # the label shown for the connection: who is signed in
+  from: http_get
+  url: https://api.github.com/user
+  headers: { Accept: application/vnd.github+json, X-GitHub-Api-Version: "2022-11-28" }
+  label: login
+  ref: id
+
+revoke: # disconnecting also deletes the OAuth grant at GitHub
+  kind: github_grant
+  url: https://api.github.com/applications/{client_id}/grant
+  headers: { Accept: application/vnd.github+json, X-GitHub-Api-Version: "2022-11-28" }
+
+mcp:
+  adapter: remote_mcp
+  url: https://api.githubcopilot.com/mcp/
+  allowed_hosts: [github.com, api.github.com, api.githubcopilot.com]
+  # GitHub's remote MCP server can narrow its own tool list (toolsets, individual tools, read-only mode). Our
+  # allow-list stays the real guard; these headers just keep tools/list small. "{tools}" = our read tools below.
+  headers:
+    X-MCP-Toolsets: "repos,issues"
+    X-MCP-Tools: "{tools}"
+    X-MCP-Readonly: "true"
+  # The ONE approved write call (never listing or reads): read-only off and only that write tool allowed.
+  write_headers:
+    X-MCP-Toolsets: "repos,issues"
+    X-MCP-Tools: "{tool}"
+    X-MCP-Readonly: "false"
+
+tools:
+  search_repositories:
+    risk: read
+    user_selectable: true
+  get_file_contents:
+    risk: read
+  search_code:
+    risk: read
+  list_issues:
+    risk: read
+  issue_read:
+    risk: read
+    forced_args: { method: get } # GitHub's issue_read has several methods; we only ever read the issue itself
+  issue_write:
+    risk: write
+    summary_template: 'Create a GitHub issue in {owner}/{repo}: "{title}"'
+    forced_args: { method: create } # GitHub's issue_write also updates and closes issues; we only ever create

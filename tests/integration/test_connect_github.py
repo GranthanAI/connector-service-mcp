@@ -35,7 +35,13 @@ from tests.fakes.fake_oauth_server import FakeOAuthServer
 from tests.fakes.ports import FakeEntitlements, FakeLimitsCache, FakeOAuthStateStore
 from tests.support import infra
 from tests.support.clock import FrozenClock
-from tests.support.containers import CALLBACK_URL, GATEWAY_SECRET, make_container, make_settings
+from tests.support.containers import (
+    CALLBACK_URL,
+    GATEWAY_SECRET,
+    catalog_version,
+    make_container,
+    make_settings,
+)
 
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 CIPHER = AesGcmCipher.from_config("t1:" + "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=")
@@ -168,7 +174,7 @@ async def test_the_full_happy_path(env: Env) -> None:
     assert (
         conn.account_ref == "583231"
         and conn.scopes == "read:user,repo"
-        and conn.catalog_version == "2026-12-06-v8"
+        and conn.catalog_version == catalog_version()
     )
     (cred,) = await env.rows(tables.credentials, connection_id=conn.id)
     assert (
@@ -435,7 +441,7 @@ async def test_an_app_with_no_client_configured_is_disabled_and_refused(
 ) -> None:
     container = make_container(
         uow_factory=lambda: SqlUnitOfWork(app_engine),
-        settings=make_settings(GITHUB_CLIENT_ID="", GITHUB_CLIENT_SECRET=""),
+        settings=make_settings(CONNECTOR_GITHUB_CLIENT_ID="", CONNECTOR_GITHUB_CLIENT_SECRET=""),
     )
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_app(container)), base_url="http://test"

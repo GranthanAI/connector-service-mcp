@@ -18,16 +18,6 @@ class Risk(StrEnum):
     WRITE = "write"
 
 
-class AuthKind(StrEnum):
-    OAUTH_STATIC = "oauth_static"
-    OAUTH_DISCOVERY = "oauth_discovery"
-
-
-class AdapterKind(StrEnum):
-    REMOTE_MCP = "remote_mcp"
-    NATIVE = "native"
-
-
 @dataclass(frozen=True)
 class ToolSpec:
     remote_name: str
@@ -46,21 +36,47 @@ class ToolSpec:
 
 
 @dataclass(frozen=True)
+class AccountSpec:
+    """Where the label shown for a connection comes from (connector.yaml `account:`).
+
+    source "http_get": GET `url` with the access token; `label` and `ref` are (dotted) fields of the JSON answer.
+    source "token_response": `label` and `ref` are fields of the token response (no extra call)."""
+
+    source: str = "token_response"
+    url: str | None = None
+    headers: Mapping[str, str] = field(default_factory=dict)
+    label: str = "workspace_name"
+    ref: str = "workspace_id"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "headers", MappingProxyType(dict(self.headers)))
+
+
+@dataclass(frozen=True)
 class AppSpec:
+    """One app, as described by its connectors/<id>/connector.yaml (+ tools.md). The kind names (`adapter`, `auth`,
+    `revoke_kind`, `account.source`) are keys of the strategy registries in connector/connectors/."""
+
     app_id: str
     name: str
     enabled: bool
-    adapter: AdapterKind
-    auth: AuthKind
+    adapter: str  # "remote_mcp" or "native:<module>:<Class>"
+    auth: str  # "oauth_static" | "oauth_discovery"
     mcp_url: str | None
     allowed_hosts: frozenset[str]
     scopes: tuple[str, ...]
     authorize_url: str | None  # static only
     token_url: str | None  # static only
-    revoke_kind: str | None  # "github_grant" | "rfc7009" | None
+    revoke_kind: str | None  # a key of the revoke registry; None / "none": nothing to call
     tools: Mapping[str, ToolSpec]  # keyed by remote_name
-    account_label_from: str | None = None
-    api_base_url: str | None = None  # the app's REST API (account label, grant revoke)
+    account: AccountSpec = field(default_factory=AccountSpec)
+    revoke_url: str | None = (
+        None  # `{client_id}` is replaced; for the revoke kinds that call a fixed URL
+    )
+    revoke_headers: Mapping[str, str] = field(default_factory=dict)
+    # The two env var NAMES holding this app's OAuth client (never the values).
+    client_id_env: str = ""
+    client_secret_env: str = ""
     send_resource: bool = (
         True  # send resource=<mcp_url> (RFC 8707) on authorize and token requests (discovery apps)
     )
@@ -84,6 +100,7 @@ class AppSpec:
         object.__setattr__(
             self, "authorize_extra_params", MappingProxyType(dict(self.authorize_extra_params))
         )
+        object.__setattr__(self, "revoke_headers", MappingProxyType(dict(self.revoke_headers)))
         problems = self.problems()
         if problems:
             raise CatalogError(problems)
@@ -101,6 +118,15 @@ class AppSpec:
                 found.append(
                     f"{self.app_id}: mcp header {header!r} must match {MCP_HEADER.pattern}"
                 )
+        for where, headers in (
+            ("account.headers", self.account.headers),
+            ("revoke.headers", self.revoke_headers),
+        ):
+            for header, value in headers.items():
+                if any(ord(ch) < 32 or ord(ch) == 127 for ch in (header + value)):
+                    found.append(
+                        f"{self.app_id}: {where} {header!r} has a control character (header injection)"
+                    )
         for key, tool in self.tools.items():
             if key != tool.remote_name:
                 found.append(f"{self.app_id}: tool key {key!r} differs from its remote_name")

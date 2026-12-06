@@ -20,9 +20,9 @@ GITHUB = Catalog  # noqa: N816 (placeholder to keep the import used)
 
 
 def github_app(hosts: set[str]):  # type: ignore[no-untyped-def]
-    from connector.adapters.catalog.yaml_loader import load_catalog
+    from connector.connectors.loader import load_catalog
 
-    app = load_catalog(ROOT / "config" / "catalog.yaml").app("github")
+    app = load_catalog(ROOT / "connectors").app("github")
     return replace(app, allowed_hosts=frozenset(hosts))
 
 

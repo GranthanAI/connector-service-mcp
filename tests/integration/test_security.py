@@ -1,7 +1,8 @@
 """The security pass (P10d): SSRF through discovery, redirects, someone else's state, action ids, header injection, and what
 an error response may contain."""
 
-import copy
+import shutil
+import tempfile
 from pathlib import Path
 from uuid import uuid4
 
@@ -9,10 +10,10 @@ import pytest
 import yaml
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.catalog.yaml_loader import load_catalog
 from connector.adapters.db import tables
 from connector.adapters.http.outbound import OutboundHttp
-from connector.adapters.oauth.discovery import OAuthMetadataDiscovery
+from connector.connectors.auth_kinds import DiscoveryOAuth
+from connector.connectors.loader import load_catalog
 from connector.domain.errors import CatalogError, ConnectorError
 from connector.domain.limits import PlanLimits
 from tests.fakes.fake_mcp_server import HttpFailure
@@ -21,7 +22,7 @@ from tests.support.containers import GATEWAY_SECRET, LLM_TOKEN, ROOT
 from tests.support.mcp_env import McpEnv, mcp_env
 from tests.support.notion_env import notion_env
 
-REAL = ROOT / "config" / "catalog.yaml"
+REAL = ROOT / "connectors"
 SECRET_ARG = "SECRET-ARG-VALUE-7431"
 
 
@@ -46,7 +47,7 @@ def test_a_discovery_document_pointing_anywhere_but_the_apps_own_hosts_is_refuse
     bad: str,
 ) -> None:
     app = load_catalog(REAL).app("notion")
-    discovery = OAuthMetadataDiscovery(OutboundHttp(1.0))  # production behaviour: no loopback http
+    discovery = DiscoveryOAuth(OutboundHttp(1.0))  # production behaviour: no loopback http
     good = "https://api.notion.com/ok"
     for field in (
         "authorization_endpoint",
@@ -167,27 +168,31 @@ async def test_another_users_action_id_is_the_same_404_on_get_approve_and_deny(
 
 
 def _catalog_with(tmp_path: Path, mutate) -> Path:  # type: ignore[no-untyped-def]
-    data = copy.deepcopy(yaml.safe_load(REAL.read_text(encoding="utf-8")))
-    mutate(data["apps"]["github"])
-    path = tmp_path / "catalog.yaml"
-    path.write_text(yaml.safe_dump(data), encoding="utf-8")
-    return path
+    root = Path(tempfile.mkdtemp(dir=tmp_path)) / "connectors"
+    shutil.copytree(REAL, root, ignore=shutil.ignore_patterns("_template"))
+    path = root / "github" / "connector.yaml"
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    mutate(doc)
+    path.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    return root
 
 
 @pytest.mark.parametrize(
     "mutate",
     [
-        lambda app: app["mcp_headers"].update({"X-MCP-Tools": "a\r\nX-Evil: 1"}),
-        lambda app: app["mcp_write_headers"].update({"X-MCP-Tools": "a\nX-Evil: 1"}),
-        lambda app: app["mcp_headers"].update({"X-MCP-Tools": "a\x00b"}),
-        lambda app: app["mcp_headers"].update({"X-MCP-Foo\r\nX-Evil": "1"}),
-        lambda app: app["mcp_write_headers"].update(
+        lambda d: d["mcp"]["headers"].update({"X-MCP-Tools": "a\r\nX-Evil: 1"}),
+        lambda d: d["mcp"]["write_headers"].update({"X-MCP-Tools": "a\nX-Evil: 1"}),
+        lambda d: d["mcp"]["headers"].update({"X-MCP-Tools": "a\x00b"}),
+        lambda d: d["mcp"]["headers"].update({"X-MCP-Foo\r\nX-Evil": "1"}),
+        lambda d: d["mcp"]["write_headers"].update(
             {"Authorization": "Bearer x"}
         ),  # not an X-MCP-* header at all
-        lambda app: app["mcp_headers"].update({"Host": "evil.example"}),
+        lambda d: d["mcp"]["headers"].update({"Host": "evil.example"}),
+        lambda d: d["account"]["headers"].update({"X-Evil": "1\r\nX-Other: 2"}),
+        lambda d: d["revoke"]["headers"].update({"X-Evil\r\nX-Other": "2"}),
     ],
 )
-def test_header_injection_in_the_catalogue_is_refused_at_load(tmp_path: Path, mutate) -> None:  # type: ignore[no-untyped-def]
+def test_header_injection_in_a_connector_is_refused_at_load(tmp_path: Path, mutate) -> None:  # type: ignore[no-untyped-def]
     with pytest.raises(CatalogError):
         load_catalog(_catalog_with(tmp_path, mutate))
 

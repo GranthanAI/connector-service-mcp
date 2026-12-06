@@ -25,7 +25,7 @@ from connector.domain.limits import PlanLimits
 from tests.fakes.ports import FakeEntitlements, FakeLimitsCache
 from tests.support import infra
 from tests.support.clock import FrozenClock
-from tests.support.containers import GATEWAY_SECRET, make_container
+from tests.support.containers import GATEWAY_SECRET, catalog_version, make_container
 
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 CIPHER = AesGcmCipher.from_config("t1:" + "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=")
@@ -123,7 +123,7 @@ async def test_apps_with_statuses_and_counts(env: Env) -> None:
     notion = await env.connect(user, "notion", ConnStatus.NEEDS_REAUTH, label="Acme workspace")
     body = (await env.client.get("/connectors/v1/apps", headers=env.headers(user))).json()
     assert (
-        body["catalog_version"] == "2026-12-06-v8"
+        body["catalog_version"] == catalog_version()
         and body["connections_used"] == 2
         and body["connections_allowed"] == 5
     )

@@ -1,0 +1,66 @@
+# TEMPLATE for a new app. Copy this whole folder to connectors/<id>/ and edit; no Python change is needed.
+# The folder name, `id` below and the tool exposed name prefix are the same word: lowercase letters and digits only,
+# 2 to 20 characters. Folders whose name starts with `_` (like this one) are never loaded.
+# This file is validated against connectors/connector.schema.json at start. A mistake stops the service and the
+# message names this file and the field. The text the model and the user read for each tool goes in tools.md.
+#
+# Defaults below describe an app that is an MCP server with standard OAuth metadata (the common case).
+id: myapp
+name: My App
+enabled: true # false: the app is listed in the code base but never shown or called
+description: One short sentence for the Settings page (160 characters at most).
+icon: myapp # a plain key the frontend maps to a glyph
+# manage_url: https://myapp.example.com/settings/apps  # where the user removes access; leave out if there is no page
+
+auth:
+  kind: oauth_discovery # oauth_discovery: endpoints and client registration are found from the MCP server's metadata
+  # The OAuth client lives in two env vars (never in this file). oauth_discovery registers a client itself, so these
+  # two are only a fallback; oauth_static REQUIRES both (the service refuses to start in production without them).
+  client_id_env: CONNECTOR_MYAPP_CLIENT_ID
+  client_secret_env: CONNECTOR_MYAPP_CLIENT_SECRET
+  # send_resource: true     # send resource=<mcp.url> (RFC 8707); default true for oauth_discovery, false for oauth_static
+  # extra_params: { prompt: consent }   # extra query parameters on the authorize URL
+  #
+  # For an app with fixed OAuth endpoints use this instead:
+  # kind: oauth_static
+  # authorize_url: https://myapp.example.com/oauth/authorize
+  # token_url: https://myapp.example.com/oauth/token
+  # scopes: [read]
+
+account: # the label shown for the connection (who is signed in)
+  from: token_response # the token response names it (workspace_name / workspace_id are the usual fields)
+  label: workspace_name
+  ref: workspace_id
+  #
+  # or ask the app's API after sign-in:
+  # from: http_get
+  # url: https://api.myapp.example.com/me
+  # headers: { Accept: application/json }
+  # label: login # a field of the JSON answer (a dotted path such as owner.login works)
+  # ref: id
+
+revoke: # what disconnecting does at the app
+  kind: none # none: the app has no revocation endpoint; the user removes it in the app's settings
+  # kind: rfc7009 # the revocation endpoint the app's OAuth metadata publishes
+  # kind: github_grant # DELETE a fixed URL with the client as basic auth (GitHub style); needs:
+  # url: https://api.myapp.example.com/applications/{client_id}/grant
+  # headers: { Accept: application/json }
+
+mcp:
+  adapter: remote_mcp # or native:<module>:<Class> for an adapter you wrote (see docs/ARCHITECTURE.md)
+  url: https://mcp.myapp.example.com/mcp
+  # Every URL above (mcp.url, auth.*_url, account.url, revoke.url) and everything the OAuth metadata names must be on one
+  # of these hosts, or the call is refused before it is made.
+  allowed_hosts: [myapp.example.com, mcp.myapp.example.com]
+  # headers: { X-MCP-Tools: "{tools}" }       # static X-MCP-* request headers; {tools} = the read tools below
+  # write_headers: { X-MCP-Tools: "{tool}" }  # the same for the ONE approved write call; {tool} = that tool
+
+# Only the tools listed here are ever shown or called. Name = the remote server's tool name.
+tools:
+  myapp-search:
+    risk: read # read: runs at once when the model asks
+    user_selectable: true # the user can switch it on and off in Settings
+  myapp-create-item:
+    risk: write # write: the user approves every call first; needs summary_template
+    summary_template: 'Create an item "{title}"' # {dotted.path.0.field} of the call's arguments
+    forced_args: { async: false } # arguments always set on the approved call

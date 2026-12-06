@@ -4,7 +4,7 @@ from uuid import UUID
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from connector.domain.catalog import AdapterKind, AppSpec, AuthKind, Catalog, Risk, ToolSpec
+from connector.domain.catalog import AppSpec, Catalog, Risk, ToolSpec
 from connector.domain.connection import Connection, ConnEvent, ConnStatus
 from connector.domain.errors import InvalidTransition
 from connector.domain.ids import ConnectionId, UserId
@@ -74,8 +74,8 @@ remote_names = st.text(
 
 def spec(app_id: str, names: list[str]) -> AppSpec:
     return AppSpec(
-        app_id=app_id, name=app_id, enabled=True, adapter=AdapterKind.REMOTE_MCP,
-        auth=AuthKind.OAUTH_STATIC, mcp_url=None, allowed_hosts=frozenset(), scopes=(),
+        app_id=app_id, name=app_id, enabled=True, adapter="remote_mcp",
+        auth="oauth_static", mcp_url=None, allowed_hosts=frozenset(), scopes=(),
         authorize_url=None, token_url=None, revoke_kind=None,
         tools={n: ToolSpec(n, Risk.READ) for n in names},
     )  # fmt: skip

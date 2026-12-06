@@ -194,9 +194,9 @@ async def mcp_env(
     e.tokens = FakeTokenEndpoint()
     e.tokens.refresh = _refreshing(e)  # type: ignore[method-assign]
     settings = make_settings(**settings_over)
-    from connector.adapters.catalog.yaml_loader import load_catalog
+    from connector.connectors.loader import load_catalog
 
-    catalog = mcp_catalog(load_catalog(ROOT / "config" / "catalog.yaml"), mcp_url)
+    catalog = mcp_catalog(load_catalog(ROOT / "connectors"), mcp_url)
     e.container = make_container(
         uow_factory=lambda: SqlUnitOfWork(app_engine),
         clock=e.clock,

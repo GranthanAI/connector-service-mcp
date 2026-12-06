@@ -1,14 +1,14 @@
 import pytest
 
-from connector.domain.catalog import AdapterKind, AppSpec, AuthKind, Catalog, Risk, ToolSpec
+from connector.domain.catalog import AppSpec, Catalog, Risk, ToolSpec
 from connector.domain.errors import AppNotSupported, CatalogError, ToolNotAllowed
 from connector.domain.tool_names import NAME_RE, ToolNameError, expose_name
 
 
 def app(app_id: str, *remote: str, risk: Risk = Risk.READ) -> AppSpec:
     return AppSpec(
-        app_id=app_id, name=app_id, enabled=True, adapter=AdapterKind.REMOTE_MCP,
-        auth=AuthKind.OAUTH_STATIC, mcp_url=None, allowed_hosts=frozenset(), scopes=(),
+        app_id=app_id, name=app_id, enabled=True, adapter="remote_mcp",
+        auth="oauth_static", mcp_url=None, allowed_hosts=frozenset(), scopes=(),
         authorize_url=None, token_url=None, revoke_kind=None,
         tools={r: ToolSpec(r, risk, summary_template="x" if risk is Risk.WRITE else None) for r in remote},
     )  # fmt: skip

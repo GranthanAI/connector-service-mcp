@@ -6,7 +6,6 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from connector.adapters.catalog.yaml_loader import load_catalog
 from connector.adapters.ids import SequentialIds
 from connector.app.aad import aad_credentials, aad_job_payload
 from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
@@ -14,6 +13,7 @@ from connector.app.context import RequestContext
 from connector.app.deleted_users import DeletedUsers
 from connector.app.plan_gate import PlanGate
 from connector.app.records import ConnectionRecord, OAuthStatePayload
+from connector.connectors.loader import load_catalog
 from connector.domain.connection import ConnStatus
 from connector.domain.errors import (
     AlreadyConnected,
@@ -59,7 +59,7 @@ class World:
         disabled: frozenset[str] = frozenset(),
     ) -> None:
         limits = limits or PlanLimits(1, 0)
-        self.catalog = load_catalog(ROOT / "config" / "catalog.yaml", disabled)
+        self.catalog = load_catalog(ROOT / "connectors", disabled)
         self.state = FakeState()
         self.clock = FrozenClock(NOW)
         self.states = FakeOAuthStateStore(self.clock)
@@ -229,7 +229,7 @@ async def test_complete_stores_everything_in_one_go() -> None:
     assert (
         conn.account_ref == "583231"
         and conn.scopes == "read:user,repo"
-        and conn.catalog_version == "2026-12-06-v8"
+        and conn.catalog_version == w.catalog.version
     )
     cred = s.credentials[conn.id]
     assert (
