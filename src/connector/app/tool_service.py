@@ -68,6 +68,7 @@ from connector.domain.schemas import trim_schema, validate_args
 
 log = structlog.get_logger("connector.tools")
 USER_LIST_TTL_S = 300
+PARTIAL_LIST_TTL_S = 15  # a list with an app missing because it failed to answer: asked again soon, not in 5 minutes
 PER_APP_LIST_TIMEOUT_S = 4.0
 DESCRIPTION_MAX = 300
 CALLS_IN_FLIGHT = 3
@@ -115,11 +116,34 @@ class ToolFetcher:
         self._tokens = token_service
         self._cache = tool_cache
         self._guard = guard
+        self._fetching: dict[UUID, asyncio.Task[list[RemoteTool]]] = {}
+        self._last_good: dict[UUID, tuple[str, list[RemoteTool]]] = {}
 
     async def remote_tools(self, conn: ConnectionRecord, app: AppSpec) -> list[RemoteTool]:
         cached = await self._cache.get_remote_tools(conn.id, self.catalog.version)
         if cached is not None:
             return cached
+        # The ask runs as its own task: when the caller's deadline passes, the ask carries on and fills the cache, so the
+        # next list is served at once instead of starting cold (and timing out) again.
+        task = self._fetching.get(conn.id)
+        if task is None:
+            task = asyncio.create_task(self._fetch(conn, app))
+            self._fetching[conn.id] = task
+            conn_id = conn.id
+            task.add_done_callback(lambda t: self._fetch_done(conn_id, t))
+        return await asyncio.shield(task)
+
+    def last_good(self, conn: ConnectionRecord) -> list[RemoteTool] | None:
+        """The last list this connection's app gave (same catalogue version), for when it does not answer in time."""
+        kept = self._last_good.get(conn.id)
+        return kept[1] if kept is not None and kept[0] == self.catalog.version else None
+
+    def _fetch_done(self, conn_id: UUID, task: "asyncio.Task[list[RemoteTool]]") -> None:
+        self._fetching.pop(conn_id, None)
+        if not task.cancelled():
+            task.exception()  # mark it retrieved: the waiter may have left already
+
+    async def _fetch(self, conn: ConnectionRecord, app: AppSpec) -> list[RemoteTool]:
         token = await self._tokens.get_fresh_token(conn)
         adapter = self._adapters[app.adapter]
         try:
@@ -128,6 +152,7 @@ class ToolFetcher:
             token = await self._tokens.get_fresh_token(conn, force=True)
             tools = await self._guard.run(app.app_id, lambda: adapter.list_tools(app, token))
         await self._cache.set_remote_tools(conn.id, self.catalog.version, tools)
+        self._last_good[conn.id] = (self.catalog.version, tools)
         return tools
 
 
@@ -204,25 +229,33 @@ class ListUserTools:
 
         writes = can_write(limits)
         results = await asyncio.gather(*(self._for_connection(c, writes) for c in conns))
-        by_app = {c.app_id: tools for c, tools in zip(conns, results, strict=True)}
+        by_app = {c.app_id: tools for c, (tools, _) in zip(conns, results, strict=True)}
         ordered = self._order(by_app)[: self._max_tools]
-        await self._cache.set_user_tools(user_id, ordered, USER_LIST_TTL_S, generation=generation)
+        incomplete = any(missing for _, missing in results)
+        await self._cache.set_user_tools(
+            user_id, ordered, PARTIAL_LIST_TTL_S if incomplete else USER_LIST_TTL_S, generation=generation
+        )
         return ordered
 
     async def _for_connection(
         self, conn: ConnectionRecord, writes: bool = False
-    ) -> list[ExposedTool]:
+    ) -> tuple[list[ExposedTool], bool]:
+        """(the app's tools, whether the app failed to answer). A failed app serves its last good list when there is one;
+        the list is then kept only briefly so the next request asks again."""
         app = self._catalog.apps.get(conn.app_id)
         if app is None or not app.enabled:
-            return []
+            return [], False
         try:
             async with asyncio.timeout(PER_APP_LIST_TIMEOUT_S):
                 remote = await self._fetcher.remote_tools(conn, app)
-        except (ConnectorError, TimeoutError) as exc:  # this app only: its tools are left out
+        except (ConnectorError, TimeoutError) as exc:  # this app only
             code = exc.code if isinstance(exc, ConnectorError) else "TIMEOUT"
-            log.warning("tools_list_failed", app_id=app.app_id, code=code)
-            return []
-        return self._expose(app, remote, writes, conn.account_label)
+            stale = self._fetcher.last_good(conn)
+            log.warning("tools_list_failed", app_id=app.app_id, code=code, served_last_good=stale is not None)
+            if stale is None:
+                return [], True
+            return self._expose(app, stale, writes, conn.account_label), True
+        return self._expose(app, remote, writes, conn.account_label), False
 
     def _expose(
         self,
