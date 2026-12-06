@@ -8,13 +8,11 @@ from uuid import UUID, uuid4
 import pytest
 import structlog
 
-from connector.adapters.ids import SequentialIds
-from connector.app.aad import aad_credentials
-from connector.app.records import ConnectionRecord, CredentialRecord
 from connector.app.token_service import TokenService
 from connector.connectors.loader import load_catalog
 from connector.domain.connection import ConnStatus
-from connector.domain.errors import (
+from connector.platform.aad import aad_credentials
+from connector.platform.errors import (
     AppRateLimited,
     AppUnavailable,
     CallTimeout,
@@ -22,6 +20,8 @@ from connector.domain.errors import (
     NeedsReauth,
     RefreshRejected,
 )
+from connector.platform.records import ConnectionRecord, CredentialRecord
+from connector.platform.uuid7 import SequentialIds
 from tests.fakes.ports import (
     FakeCipher,
     FakeClients,
@@ -218,7 +218,7 @@ async def test_a_rejected_refresh_token_is_final(age_days: int, reason: str) -> 
 
 
 async def test_a_rejected_client_is_marked_broken() -> None:
-    from connector.app.records import OAuthClientRecord
+    from connector.platform.records import OAuthClientRecord
 
     w = World()
     async with w.uow() as uow:

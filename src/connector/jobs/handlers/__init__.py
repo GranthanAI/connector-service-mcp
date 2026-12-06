@@ -8,7 +8,11 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from connector.app.actions import ExpireActions, StuckActions
-from connector.app.ports import (
+from connector.app.purge import PurgeUser
+from connector.app.token_service import TokenService
+from connector.domain.catalog import Catalog
+from connector.platform.crypto.rekey import ReencryptOldKeys
+from connector.platform.ports import (
     Clock,
     OAuthClientResolver,
     OAuthDiscovery,
@@ -16,11 +20,7 @@ from connector.app.ports import (
     TokenEndpoint,
     UnitOfWork,
 )
-from connector.app.purge import PurgeUser
-from connector.app.records import JobRecord
-from connector.app.rekey import ReencryptOldKeys
-from connector.app.token_service import TokenService
-from connector.domain.catalog import Catalog
+from connector.platform.records import JobRecord
 
 
 @dataclass(frozen=True)

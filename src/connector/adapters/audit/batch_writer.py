@@ -13,9 +13,9 @@ from collections.abc import Awaitable, Callable, Sequence
 
 import structlog
 
-from connector.app.ports import UnitOfWork
-from connector.app.records import ToolCallRecord
-from connector.observability import AUDIT_DROPPED
+from connector.platform.observability import AUDIT_DROPPED
+from connector.platform.ports import UnitOfWork
+from connector.platform.records import ToolCallRecord
 
 log = structlog.get_logger("connector.audit")
 QUEUE_SIZE = 10_000

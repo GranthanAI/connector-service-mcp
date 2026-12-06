@@ -7,14 +7,14 @@ import grpc
 import pytest
 import structlog
 
-from connector.adapters.billing import grpc_client
-from connector.adapters.billing.grpc_client import BillingGrpcClient
-from connector.adapters.valkey.client import make_client
-from connector.adapters.valkey.keys import KeyBuilder
-from connector.adapters.valkey.limits_cache import ValkeyLimitsCache
-from connector.app.plan_gate import UNKNOWN_LIMITS, PlanGate
-from connector.domain.errors import AppUnavailable, BillingUnavailable
-from connector.domain.limits import PlanLimits
+from connector.platform.billing import grpc_client
+from connector.platform.billing.grpc_client import BillingGrpcClient
+from connector.platform.errors import AppUnavailable, BillingUnavailable
+from connector.platform.limits import PlanLimits
+from connector.platform.plan_gate import UNKNOWN_LIMITS, PlanGate
+from connector.platform.valkey.client import make_client
+from connector.platform.valkey.keys import KeyBuilder
+from connector.platform.valkey.limits_cache import ValkeyLimitsCache
 from tests.fakes.fake_billing_grpc import FakeBilling
 from tests.support import infra
 

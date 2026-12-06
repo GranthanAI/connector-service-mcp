@@ -5,7 +5,7 @@ from mcp.shared.exceptions import MCPError
 
 from connector.adapters.mcp.mapping import leaves, translate
 from connector.adapters.mcp.session_factory import HttpOutcome
-from connector.domain.errors import (
+from connector.platform.errors import (
     AppAuthError,
     AppRateLimited,
     AppUnavailable,

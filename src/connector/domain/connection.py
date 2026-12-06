@@ -9,8 +9,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 
-from connector.domain.errors import InvalidTransition
-from connector.domain.ids import ConnectionId, UserId
+from connector.platform.errors import InvalidTransition
+from connector.platform.ids import ConnectionId, UserId
 
 
 class ConnStatus(StrEnum):

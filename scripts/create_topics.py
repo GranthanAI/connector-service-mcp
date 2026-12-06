@@ -11,8 +11,8 @@ import sys
 
 from aiokafka.admin import AIOKafkaAdminClient, NewTopic
 
-from connector.adapters.kafka.topics import TOPICS
-from connector.settings import get_settings
+from connector.platform.kafka.topics import TOPICS
+from connector.platform.settings import get_settings
 
 
 async def main(partitions: int, replication: int) -> int:

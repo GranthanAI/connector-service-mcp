@@ -6,8 +6,8 @@ from collections.abc import Callable
 
 import structlog
 
-from connector.app.ports import UnitOfWork
-from connector.observability import CONNECTIONS
+from connector.platform.observability import CONNECTIONS
+from connector.platform.ports import UnitOfWork
 
 log = structlog.get_logger("connector.gauge")
 EVERY_S = 300.0

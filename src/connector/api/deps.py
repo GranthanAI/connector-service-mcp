@@ -5,9 +5,9 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
-from connector.app.context import RequestContext, current_context
-from connector.domain.errors import ForbiddenCaller, Unauthenticated
-from connector.wiring import Container
+from connector.platform.context import RequestContext, current_context
+from connector.platform.errors import ForbiddenCaller, Unauthenticated
+from connector.platform.wiring import Container
 
 
 def get_container(request: Request) -> Container:

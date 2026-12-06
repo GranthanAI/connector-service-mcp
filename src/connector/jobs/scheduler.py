@@ -11,8 +11,8 @@ from datetime import UTC, datetime, time, timedelta
 
 import structlog
 
-from connector.app.ports import Clock, UnitOfWork
-from connector.domain.calendar import IST
+from connector.platform.calendar import IST
+from connector.platform.ports import Clock, UnitOfWork
 
 log = structlog.get_logger("connector.scheduler")
 

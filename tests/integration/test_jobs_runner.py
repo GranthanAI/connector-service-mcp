@@ -9,11 +9,11 @@ import sqlalchemy as sa
 import structlog
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.db import tables
-from connector.adapters.db.uow import SqlUnitOfWork
 from connector.jobs.handlers import JobContext
 from connector.jobs.runner import JobRunner, backoff_seconds
 from connector.jobs.scheduler import Recurring, Scheduler, slot_start
+from connector.platform.db import tables
+from connector.platform.db.uow import SqlUnitOfWork
 from tests.fakes.ports import FakeCipher
 from tests.support.clock import FrozenClock
 
@@ -65,7 +65,7 @@ async def test_a_job_runs_once_and_is_done(app_engine: AsyncEngine) -> None:
     async def handler(ctx: JobContext) -> None:
         ran.append(ctx.job.id)
         await ctx.uow.outbox.add(  # the handler's own writes commit together with the job's completion
-            __import__("connector.app.records", fromlist=["OutboxRecord"]).OutboxRecord(
+            __import__("connector.platform.records", fromlist=["OutboxRecord"]).OutboxRecord(
                 "t", "u", "e", b"x"
             )
         )

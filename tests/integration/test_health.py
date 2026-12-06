@@ -4,7 +4,7 @@ import time
 import httpx
 
 from connector.api.app_factory import create_app
-from connector.app.ports import Probe
+from connector.platform.ports import Probe
 from tests.support.containers import fake_container, make_settings
 
 

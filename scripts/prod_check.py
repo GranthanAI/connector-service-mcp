@@ -10,7 +10,7 @@ Only setting NAMES and the rule text are printed. Exit code 1 when the service w
 import sys
 from pathlib import Path
 
-from connector.settings import Settings
+from connector.platform.settings import Settings
 
 
 def read_env(path: Path) -> dict[str, str]:

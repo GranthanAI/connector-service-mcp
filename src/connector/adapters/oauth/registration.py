@@ -19,10 +19,12 @@ from typing import Any
 
 import structlog
 
-from connector.adapters.http.outbound import OutboundHttp
 from connector.adapters.oauth.client_store import EnvClientResolver
-from connector.app.aad import aad_oauth_client
-from connector.app.ports import (
+from connector.domain.catalog import AppSpec
+from connector.platform.aad import aad_oauth_client
+from connector.platform.errors import AppMisconfigured, AppUnavailable
+from connector.platform.http.outbound import OutboundHttp
+from connector.platform.ports import (
     AuthStrategy,
     Clock,
     DistributedLock,
@@ -30,10 +32,8 @@ from connector.app.ports import (
     SecretCipher,
     UnitOfWork,
 )
-from connector.app.records import AuthServerMeta, OAuthClient, OAuthClientRecord
-from connector.domain.catalog import AppSpec
-from connector.domain.errors import AppMisconfigured, AppUnavailable
-from connector.settings import Settings
+from connector.platform.records import AuthServerMeta, OAuthClient, OAuthClientRecord
+from connector.platform.settings import Settings
 
 log = structlog.get_logger("connector.registration")
 

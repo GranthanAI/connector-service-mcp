@@ -14,8 +14,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.responses import Response
 
-from connector.app.context import current_correlation_id
-from connector.domain.errors import HIDDEN_FROM_CALLERS, ConnectorError, InvalidRequest
+from connector.platform.context import current_correlation_id
+from connector.platform.errors import HIDDEN_FROM_CALLERS, ConnectorError, InvalidRequest
 
 log = structlog.get_logger("connector.api")
 PROBLEM = "application/problem+json"

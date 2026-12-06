@@ -98,43 +98,173 @@ root_package = "connector"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "domain imports only the standard library"
+name = "domain imports only the standard library (and other domain modules)"
 type = "forbidden"
-source_modules = ["connector.domain"]
-forbidden_modules = ["connector.app", "connector.adapters", "connector.api", "connector.jobs", "connector.settings",
-  "connector.wiring", "fastapi", "pydantic", "pydantic_settings", "sqlalchemy", "asyncpg", "alembic", "valkey", "redis",
-  "aiokafka", "grpc", "httpx", "mcp", "cryptography", "structlog", "prometheus_client", "yaml", "starlette"]
+source_modules = [
+  "connector.*.domain",
+  "connector.platform.errors",
+  "connector.platform.ids",
+  "connector.platform.calendar",
+  "connector.platform.limits",
+  "connector.domain",
+]
+forbidden_modules = [
+  "connector.*.use_cases",
+  "connector.*.adapters",
+  "connector.api",
+  "connector.jobs",
+  "connector.platform.settings",
+  "connector.platform.wiring",
+  "connector.platform.observability",
+  "connector.platform.db",
+  "connector.platform.valkey",
+  "connector.platform.kafka",
+  "connector.platform.crypto",
+  "connector.platform.http",
+  "connector.platform.billing",
+  "connector.platform.ports",
+  "connector.platform.records",
+  "connector.platform.events",
+  "connector.platform.context",
+  "connector.platform.aad",
+  "connector.platform.plan_gate",
+  "connector.app",
+  "connector.adapters",
+  "fastapi",
+  "pydantic",
+  "pydantic_settings",
+  "sqlalchemy",
+  "asyncpg",
+  "alembic",
+  "valkey",
+  "redis",
+  "aiokafka",
+  "grpc",
+  "httpx",
+  "mcp",
+  "cryptography",
+  "structlog",
+  "prometheus_client",
+  "yaml",
+  "starlette",
+]
 
 [[tool.importlinter.contracts]]
-name = "app depends on domain and ports only"
+name = "use cases depend on domain and ports only"
 type = "forbidden"
-source_modules = ["connector.app"]
-forbidden_modules = ["connector.adapters", "connector.api", "connector.jobs", "connector.wiring",
-  "fastapi", "sqlalchemy", "httpx", "mcp", "valkey", "redis", "aiokafka", "cryptography"]
+source_modules = [
+  "connector.*.use_cases",
+  "connector.platform.ports",
+  "connector.platform.records",
+  "connector.platform.events",
+  "connector.platform.context",
+  "connector.platform.aad",
+  "connector.platform.plan_gate",
+  "connector.app",
+]
+forbidden_modules = [
+  "connector.*.adapters",
+  "connector.api",
+  "connector.jobs",
+  "connector.platform.wiring",
+  "connector.platform.db",
+  "connector.platform.valkey",
+  "connector.platform.kafka",
+  "connector.platform.crypto",
+  "connector.platform.http",
+  "connector.platform.billing",
+  "connector.adapters",
+  "fastapi",
+  "sqlalchemy",
+  "httpx",
+  "mcp",
+  "valkey",
+  "redis",
+  "aiokafka",
+  "cryptography",
+]
 
 [[tool.importlinter.contracts]]
 name = "adapters do not import api or jobs"
 type = "forbidden"
-source_modules = ["connector.adapters"]
-forbidden_modules = ["connector.api", "connector.jobs"]
+source_modules = [
+  "connector.*.adapters",
+  "connector.platform.db",
+  "connector.platform.valkey",
+  "connector.platform.kafka",
+  "connector.platform.crypto",
+  "connector.platform.http",
+  "connector.platform.billing",
+  "connector.adapters",
+]
+forbidden_modules = [
+  "connector.api",
+  "connector.jobs",
+]
 
 [[tool.importlinter.contracts]]
 name = "api reaches adapters only through wiring"
 type = "forbidden"
 allow_indirect_imports = true  # wiring.py is the sanctioned bridge to adapters
-source_modules = ["connector.api"]
-forbidden_modules = ["connector.adapters"]
+source_modules = [
+  "connector.api",
+]
+forbidden_modules = [
+  "connector.*.adapters",
+  "connector.platform.db",
+  "connector.platform.valkey",
+  "connector.platform.kafka",
+  "connector.platform.crypto",
+  "connector.platform.http",
+  "connector.platform.billing",
+  "connector.adapters",
+]
 
 [[tool.importlinter.contracts]]
-name = "domain, app and jobs do not import the connector strategies"
+name = "domain, use cases and jobs do not import the connector strategies"
 type = "forbidden"
 allow_indirect_imports = true  # wiring.py and settings.py are the sanctioned bridges
-source_modules = ["connector.domain", "connector.app", "connector.jobs"]
-forbidden_modules = ["connector.connectors"]
+source_modules = [
+  "connector.*.domain",
+  "connector.*.use_cases",
+  "connector.jobs",
+  "connector.platform.errors",
+  "connector.platform.ids",
+  "connector.platform.calendar",
+  "connector.platform.limits",
+  "connector.platform.ports",
+  "connector.platform.records",
+  "connector.platform.events",
+  "connector.platform.context",
+  "connector.platform.aad",
+  "connector.platform.plan_gate",
+  "connector.domain",
+  "connector.app",
+]
+forbidden_modules = [
+  "connector.connectors.loader",
+  "connector.connectors.registry",
+  "connector.connectors.auth_kinds",
+  "connector.connectors.account_sources",
+  "connector.connectors.revoke_kinds",
+  "connector.connectors.adapters",
+  "connector.connectors.manifest",
+]
 
 [[tool.importlinter.contracts]]
-name = "generated protobuf only in the billing adapter"
+name = "generated protobuf only in the billing client"
 type = "forbidden"
-allow_indirect_imports = true  # wiring.py is the sanctioned bridge to adapters
-source_modules = ["connector.domain", "connector.app", "connector.api", "connector.jobs"]
-forbidden_modules = ["connector.gen"]
+allow_indirect_imports = true  # wiring.py is the sanctioned bridge to the billing client
+source_modules = [
+  "connector.*.domain",
+  "connector.*.use_cases",
+  "connector.*.adapters",
+  "connector.api",
+  "connector.jobs",
+  "connector.domain",
+  "connector.app",
+  "connector.adapters",
+]
+forbidden_modules = [
+  "connector.gen",
+]

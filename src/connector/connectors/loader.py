@@ -25,8 +25,8 @@ from connector.connectors.manifest import (
     read_connectors,
 )
 from connector.domain.catalog import AccountSpec, AppSpec, Catalog, Risk, ToolSpec
-from connector.domain.errors import CatalogError
 from connector.domain.oauth import host_allowed
+from connector.platform.errors import CatalogError
 
 DEFAULT_SCHEMA = Path(__file__).resolve().parents[3] / "connectors" / "connector.schema.json"
 URL_FIELDS = (

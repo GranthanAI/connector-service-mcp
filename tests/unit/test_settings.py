@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from connector.connectors.loader import load_catalog
-from connector.settings import DEV_DATABASE_URL, DEV_ENCRYPTION_KEYS, Settings
+from connector.platform.settings import DEV_DATABASE_URL, DEV_ENCRYPTION_KEYS, Settings
 
 ROOT = Path(__file__).resolve().parents[2]
 GOOD_KEY = "k1:" + base64.b64encode(b"k" * 32).decode()

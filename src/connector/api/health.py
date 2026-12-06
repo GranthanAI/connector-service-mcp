@@ -6,8 +6,8 @@ from collections.abc import Mapping
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
-from connector.app.ports import Probe
-from connector.observability import metrics_payload
+from connector.platform.observability import metrics_payload
+from connector.platform.ports import Probe
 
 REQUIRED = frozenset({"postgres"})  # only Postgres down makes the service not ready
 

@@ -6,8 +6,8 @@ from uuid import uuid4
 import structlog
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.db.uow import SqlUnitOfWork
-from connector.domain.errors import AppUnavailable
+from connector.platform.db.uow import SqlUnitOfWork
+from connector.platform.errors import AppUnavailable
 from tests.support import infra
 from tests.support.notion_env import notion_env
 

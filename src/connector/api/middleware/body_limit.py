@@ -7,7 +7,7 @@ chunked upload without a Content-Length is refused with the same 413 instead of 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from connector.api.errors import problem_response
-from connector.domain.errors import RequestTooLarge
+from connector.platform.errors import RequestTooLarge
 
 MAX_BYTES = 64 * 1024
 

@@ -3,12 +3,12 @@ from uuid import UUID
 
 import pytest
 
-from connector.adapters.crypto.aesgcm_cipher import AesGcmCipher
-from connector.adapters.crypto.keyring import Keyring, KeyringError
-from connector.app.aad import aad_action_args, aad_credentials, aad_oauth_client
-from connector.app.records import Sealed
-from connector.domain.errors import DecryptError
-from connector.observability import DECRYPT_FAILURES
+from connector.platform.aad import aad_action_args, aad_credentials, aad_oauth_client
+from connector.platform.crypto.aesgcm_cipher import AesGcmCipher
+from connector.platform.crypto.keyring import Keyring, KeyringError
+from connector.platform.errors import DecryptError
+from connector.platform.observability import DECRYPT_FAILURES
+from connector.platform.records import Sealed
 
 
 def key(byte: bytes) -> str:

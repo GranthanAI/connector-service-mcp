@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.domain.limits import PlanLimits
+from connector.platform.limits import PlanLimits
 from tests.support import infra
 from tests.support.containers import GATEWAY_SECRET
 from tests.support.mcp_env import McpEnv, mcp_env

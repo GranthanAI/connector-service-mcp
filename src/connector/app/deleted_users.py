@@ -8,8 +8,8 @@ after the purge. Connect, the OAuth callback, tool list and tool call ask here. 
 from collections.abc import Callable
 from uuid import UUID
 
-from connector.app.ports import DeletedUserCache, UnitOfWork
-from connector.domain.errors import AccountDeleted
+from connector.platform.errors import AccountDeleted
+from connector.platform.ports import DeletedUserCache, UnitOfWork
 
 
 class DeletedUsers:

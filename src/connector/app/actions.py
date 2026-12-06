@@ -20,13 +20,7 @@ from uuid import UUID
 
 import structlog
 
-from connector.app import events
-from connector.app.aad import aad_action_args, aad_action_result
-from connector.app.context import RequestContext
 from connector.app.deleted_users import DeletedUsers
-from connector.app.plan_gate import PlanGate
-from connector.app.ports import AuditSink, Clock, IdGenerator, Metrics, SecretCipher, UnitOfWork
-from connector.app.records import ActionRecord, ConnectionRecord, ToolCallRecord
 from connector.domain.actions import (
     ACTION_TTL,
     ActionEvent,
@@ -34,10 +28,15 @@ from connector.domain.actions import (
     PendingAction,
     render_summary,
 )
-from connector.domain.calendar import IST, ist_day, seconds_until_ist_midnight
 from connector.domain.catalog import AppSpec, Catalog, Risk, ToolSpec
 from connector.domain.connection import ConnStatus
-from connector.domain.errors import (
+from connector.domain.oauth import host_allowed
+from connector.domain.results import flatten_content, truncate_text
+from connector.platform import events
+from connector.platform.aad import aad_action_args, aad_action_result
+from connector.platform.calendar import IST, ist_day, seconds_until_ist_midnight
+from connector.platform.context import RequestContext
+from connector.platform.errors import (
     ActionAlreadyPending,
     ActionExpired,
     ActionNotFound,
@@ -52,11 +51,19 @@ from connector.domain.errors import (
     WriteLimitReached,
     WriteNotInPlan,
 )
-from connector.domain.ids import ActionId, ConnectionId, UserId
-from connector.domain.limits import UNLIMITED, can_write
-from connector.domain.oauth import host_allowed
-from connector.domain.results import flatten_content, truncate_text
-from connector.observability import STUCK_ACTIONS
+from connector.platform.ids import ActionId, ConnectionId, UserId
+from connector.platform.limits import UNLIMITED, can_write
+from connector.platform.observability import STUCK_ACTIONS
+from connector.platform.plan_gate import PlanGate
+from connector.platform.ports import (
+    AuditSink,
+    Clock,
+    IdGenerator,
+    Metrics,
+    SecretCipher,
+    UnitOfWork,
+)
+from connector.platform.records import ActionRecord, ConnectionRecord, ToolCallRecord
 
 log = structlog.get_logger("connector.actions")
 EXCERPT_CHARS = 300

@@ -13,13 +13,13 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
-from connector.app.records import AccountLabel
 from connector.domain.catalog import AppSpec
-from connector.domain.errors import ConnectorError
 from connector.domain.tokens import TokenSet
+from connector.platform.errors import ConnectorError
+from connector.platform.records import AccountLabel
 
 if TYPE_CHECKING:
-    from connector.adapters.http.outbound import OutboundHttp
+    from connector.platform.http.outbound import OutboundHttp
 
 log = structlog.get_logger("connector.oauth")
 

@@ -4,9 +4,9 @@ from uuid import uuid4
 
 import pytest
 
-from connector.app.plan_gate import UNKNOWN_LIMITS, PlanGate
-from connector.domain.errors import AppUnavailable
-from connector.domain.limits import PlanLimits
+from connector.platform.errors import AppUnavailable
+from connector.platform.limits import PlanLimits
+from connector.platform.plan_gate import UNKNOWN_LIMITS, PlanGate
 from tests.fakes.ports import FakeEntitlements, FakeLimitsCache
 
 

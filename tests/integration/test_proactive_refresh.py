@@ -6,11 +6,11 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.db.uow import SqlUnitOfWork
 from connector.jobs.handlers import load_all
 from connector.jobs.handlers import proactive_refresh as module
 from connector.jobs.runner import JobRunner
 from connector.jobs.scheduler import Recurring, Scheduler
+from connector.platform.db.uow import SqlUnitOfWork
 from tests.fakes.ports import FakeCipher  # noqa: F401  (kept for symmetry with the other job tests)
 from tests.support import infra
 from tests.support.notion_env import CIPHER, notion_env

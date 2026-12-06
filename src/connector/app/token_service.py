@@ -18,9 +18,21 @@ from uuid import UUID
 
 import structlog
 
-from connector.app import events
-from connector.app.aad import aad_credentials
-from connector.app.ports import (
+from connector.domain.catalog import Catalog
+from connector.domain.connection import ConnStatus
+from connector.domain.tokens import TokenSet, merge_refresh, needs_refresh
+from connector.platform import events
+from connector.platform.aad import aad_credentials
+from connector.platform.errors import (
+    AppRateLimited,
+    AppUnavailable,
+    CallTimeout,
+    ClientRejected,
+    DecryptError,
+    NeedsReauth,
+    RefreshRejected,
+)
+from connector.platform.ports import (
     Clock,
     DistributedLock,
     IdGenerator,
@@ -32,19 +44,7 @@ from connector.app.ports import (
     ToolCache,
     UnitOfWork,
 )
-from connector.app.records import ConnectionEventRecord, ConnectionRecord, CredentialRecord
-from connector.domain.catalog import Catalog
-from connector.domain.connection import ConnStatus
-from connector.domain.errors import (
-    AppRateLimited,
-    AppUnavailable,
-    CallTimeout,
-    ClientRejected,
-    DecryptError,
-    NeedsReauth,
-    RefreshRejected,
-)
-from connector.domain.tokens import TokenSet, merge_refresh, needs_refresh
+from connector.platform.records import ConnectionEventRecord, ConnectionRecord, CredentialRecord
 
 log = structlog.get_logger("connector.token_service")
 LOCK_TTL_MS = 15_000

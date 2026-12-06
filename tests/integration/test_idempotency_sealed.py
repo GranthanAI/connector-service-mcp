@@ -8,7 +8,7 @@ from uuid import uuid4
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.db import tables
+from connector.platform.db import tables
 from tests.support import infra
 from tests.support.notion_env import notion_env
 
@@ -150,7 +150,7 @@ async def test_reconnect_is_sealed_and_short_lived_too_and_other_post_routes_kee
         conn = await env.connect(user)
         env.clock.advance(hours=9)
         env.server.refresh_error = "invalid_grant"
-        from connector.domain.errors import NeedsReauth
+        from connector.platform.errors import NeedsReauth
 
         with contextlib.suppress(NeedsReauth):
             await env.container.token_service.get_fresh_token(await env.record(conn))

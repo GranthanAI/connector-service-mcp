@@ -15,11 +15,11 @@ from aiokafka import AIOKafkaConsumer, TopicPartition
 from aiokafka.admin import AIOKafkaAdminClient, NewTopic
 from pydantic import ValidationError
 
-from connector.adapters.kafka.consumer import KafkaEventConsumer
-from connector.adapters.kafka.dlq import replay_message
-from connector.adapters.kafka.producer import KafkaProducer
-from connector.adapters.kafka.schemas import DlqMessage, UserDeleted
-from connector.adapters.kafka.user_consumer import decode_user_deleted, make_user_consumer
+from connector.platform.kafka.consumer import KafkaEventConsumer
+from connector.platform.kafka.dlq import replay_message
+from connector.platform.kafka.producer import KafkaProducer
+from connector.platform.kafka.schemas import DlqMessage, UserDeleted
+from connector.platform.kafka.user_consumer import decode_user_deleted, make_user_consumer
 from tests.support import infra
 
 BROKER = "127.0.0.1:9092"

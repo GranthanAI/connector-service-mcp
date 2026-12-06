@@ -7,10 +7,10 @@ from uuid import UUID, uuid4
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.db import tables
-from connector.adapters.db.uow import SqlUnitOfWork
-from connector.app.context import RequestContext
-from connector.domain.limits import PlanLimits
+from connector.platform.context import RequestContext
+from connector.platform.db import tables
+from connector.platform.db.uow import SqlUnitOfWork
+from connector.platform.limits import PlanLimits
 from tests.support import infra
 from tests.support.mcp_env import McpEnv, mcp_env
 

@@ -9,9 +9,9 @@ closes the breaker, failure re-opens it. Only AppUnavailable and CallTimeout cou
 from collections.abc import Awaitable, Callable
 from enum import IntEnum
 
-from connector.app.ports import Clock
-from connector.domain.errors import AppUnavailable, CallTimeout
-from connector.observability import BREAKER_STATE
+from connector.platform.errors import AppUnavailable, CallTimeout
+from connector.platform.observability import BREAKER_STATE
+from connector.platform.ports import Clock
 
 
 class BreakerState(IntEnum):

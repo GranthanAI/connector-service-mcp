@@ -9,19 +9,24 @@ import sqlalchemy as sa
 import structlog
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.crypto.aesgcm_cipher import AesGcmCipher
-from connector.adapters.db import tables
-from connector.adapters.db.uow import SqlUnitOfWork
-from connector.app.aad import aad_credentials, aad_idempotency, aad_job_payload, aad_oauth_client
-from connector.app.context import RequestContext
-from connector.app.records import ConnectionRecord, CredentialRecord, OAuthClientRecord, Sealed
-from connector.app.rekey import ReencryptOldKeys
 from connector.domain.connection import ConnStatus
 from connector.jobs.gauge import ConnectionGauge
 from connector.jobs.handlers import load_all
 from connector.jobs.handlers.housekeeping import SHORT_TTL_SUFFIXES
 from connector.jobs.runner import JobRunner
-from connector.observability import CONNECTIONS
+from connector.platform.aad import (
+    aad_credentials,
+    aad_idempotency,
+    aad_job_payload,
+    aad_oauth_client,
+)
+from connector.platform.context import RequestContext
+from connector.platform.crypto.aesgcm_cipher import AesGcmCipher
+from connector.platform.crypto.rekey import ReencryptOldKeys
+from connector.platform.db import tables
+from connector.platform.db.uow import SqlUnitOfWork
+from connector.platform.observability import CONNECTIONS
+from connector.platform.records import ConnectionRecord, CredentialRecord, OAuthClientRecord, Sealed
 from tests.support import infra
 from tests.support.containers import GATEWAY_SECRET
 from tests.support.mcp_env import McpEnv, mcp_env
@@ -361,9 +366,9 @@ async def _live(env: McpEnv, user, app: str):  # type: ignore[no-untyped-def]
 async def _put_action(
     engine: AsyncEngine, cipher, status: str, decided_days_ago: int | None, message: str
 ):  # type: ignore[no-untyped-def]
-    from connector.app.aad import aad_action_args, aad_action_result
-    from connector.app.records import ActionRecord
     from connector.domain.actions import ActionStatus
+    from connector.platform.aad import aad_action_args, aad_action_result
+    from connector.platform.records import ActionRecord
 
     user, conn, action = uuid4(), uuid4(), uuid4()
     async with SqlUnitOfWork(engine) as uow:
@@ -430,7 +435,7 @@ async def test_rekey_also_moves_the_sealed_args_and_results_of_actions(
     old = AesGcmCipher.from_config(K1)
     rotated = AesGcmCipher.from_config(f"{K2},{K1}")
     only_new = AesGcmCipher.from_config(K2)
-    from connector.app.aad import aad_action_args, aad_action_result
+    from connector.platform.aad import aad_action_args, aad_action_result
 
     fresh, user = await _put_action(app_engine, old, "done", 1, "k-1")
     ended, _ = await _put_action(app_engine, old, "denied", 40, "k-2")

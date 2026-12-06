@@ -7,8 +7,10 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from connector.app import aad
-from connector.app.records import (
+from connector.domain.connection import ConnStatus
+from connector.platform import aad
+from connector.platform.errors import AlreadyConnected, DecryptError
+from connector.platform.records import (
     ConnectionRecord,
     CredentialRecord,
     ExposedTool,
@@ -21,8 +23,6 @@ from connector.app.records import (
     OutboxRecord,
     Sealed,
 )
-from connector.domain.connection import ConnStatus
-from connector.domain.errors import AlreadyConnected, DecryptError
 from tests.fakes.ports import (
     FakeCipher,
     FakeConcurrencyLimiter,

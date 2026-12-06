@@ -23,19 +23,19 @@ from typing import Any
 
 import structlog
 
-from connector.adapters.http.outbound import OutboundHttp
 from connector.adapters.oauth.responses import json_dict, raise_unavailable_or_limited
-from connector.app.ports import AuthStrategy, Clock, RevokeStrategy
-from connector.app.records import AuthServerMeta, OAuthClient
 from connector.domain.catalog import AppSpec
-from connector.domain.errors import (
+from connector.domain.tokens import TokenSet
+from connector.platform.errors import (
     AppMisconfigured,
     AppUnavailable,
     ClientRejected,
     OAuthExchangeFailed,
     RefreshRejected,
 )
-from connector.domain.tokens import TokenSet
+from connector.platform.http.outbound import OutboundHttp
+from connector.platform.ports import AuthStrategy, Clock, RevokeStrategy
+from connector.platform.records import AuthServerMeta, OAuthClient
 
 log = structlog.get_logger("connector.oauth")
 IDENTITY_FIELDS = ("workspace_id", "workspace_name", "bot_id", "owner")

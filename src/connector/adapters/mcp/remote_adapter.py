@@ -9,13 +9,13 @@ import asyncio
 from collections.abc import Mapping
 from typing import Any
 
-from connector.adapters.http.outbound import OutboundHttp
 from connector.adapters.mcp.mapping import map_result, map_tool, translate
 from connector.adapters.mcp.session_factory import HttpOutcome, PerCallSessionFactory
-from connector.app.records import RemoteResult, RemoteTool
 from connector.domain.catalog import AppSpec
-from connector.domain.errors import AppUnavailable, CallTimeout, ConnectorError, OutcomeUnknown
 from connector.domain.tokens import TokenSet
+from connector.platform.errors import AppUnavailable, CallTimeout, ConnectorError, OutcomeUnknown
+from connector.platform.http.outbound import OutboundHttp
+from connector.platform.records import RemoteResult, RemoteTool
 
 MAX_PAGES = 5
 LIST_TIMEOUT_S = 4.0

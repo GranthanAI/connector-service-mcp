@@ -18,11 +18,11 @@ import sys
 from aiokafka import AIOKafkaConsumer, TopicPartition
 from aiokafka.structs import OffsetAndMetadata
 
-from connector.adapters.kafka.dlq import replay_message
-from connector.adapters.kafka.producer import KafkaProducer
-from connector.adapters.kafka.schemas import DlqMessage
-from connector.adapters.kafka.topics import DLQ
-from connector.settings import get_settings
+from connector.platform.kafka.dlq import replay_message
+from connector.platform.kafka.producer import KafkaProducer
+from connector.platform.kafka.schemas import DlqMessage
+from connector.platform.kafka.topics import DLQ
+from connector.platform.settings import get_settings
 
 GROUP = "connector-dlq-tool"
 

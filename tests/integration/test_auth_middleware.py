@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends
 from connector.api.app_factory import create_app
 from connector.api.deps import require_caller
 from connector.api.idempotency import IdempotentRoute
-from connector.app.context import RequestContext
+from connector.platform.context import RequestContext
 from tests.fakes.ports import FakeState
 from tests.support.containers import (
     ADMIN_TOKEN,

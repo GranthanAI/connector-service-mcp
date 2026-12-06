@@ -9,8 +9,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
 
 from connector.api.deps import ContainerDep
-from connector.app.context import current_context
-from connector.domain.errors import HIDDEN_FROM_CALLERS, ConnectorError
+from connector.platform.context import current_context
+from connector.platform.errors import HIDDEN_FROM_CALLERS, ConnectorError
 
 router = APIRouter(tags=["oauth"])
 log = structlog.get_logger("connector.callback")

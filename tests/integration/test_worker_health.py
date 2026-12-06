@@ -12,15 +12,15 @@ import pytest
 from aiokafka.admin import AIOKafkaAdminClient, NewTopic
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.db.uow import SqlUnitOfWork
-from connector.adapters.kafka.codec import EventCodec
-from connector.adapters.kafka.consumer import KafkaEventConsumer
-from connector.adapters.kafka.outbox_relay import OutboxRelay
-from connector.adapters.kafka.producer import KafkaProducer
-from connector.adapters.kafka.topics import PRODUCED_TOPICS
-from connector.adapters.kafka.user_consumer import decode_user_deleted
-from connector.app import events
-from connector.observability import CONSUMER_LAG, OUTBOX_LAG_SECONDS
+from connector.platform import events
+from connector.platform.db.uow import SqlUnitOfWork
+from connector.platform.kafka.codec import EventCodec
+from connector.platform.kafka.consumer import KafkaEventConsumer
+from connector.platform.kafka.outbox_relay import OutboxRelay
+from connector.platform.kafka.producer import KafkaProducer
+from connector.platform.kafka.topics import PRODUCED_TOPICS
+from connector.platform.kafka.user_consumer import decode_user_deleted
+from connector.platform.observability import CONSUMER_LAG, OUTBOX_LAG_SECONDS
 from connector.worker_health import LagReporter, WorkerHealth, create_health_app
 from tests.support import infra
 from tests.support.clock import FrozenClock

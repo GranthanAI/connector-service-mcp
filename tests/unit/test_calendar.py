@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from connector.domain.calendar import IST, ist_day, seconds_until_ist_midnight
+from connector.platform.calendar import IST, ist_day, seconds_until_ist_midnight
 
 
 def test_the_write_day_is_the_ist_calendar_day() -> None:

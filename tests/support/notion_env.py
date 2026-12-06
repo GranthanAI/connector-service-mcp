@@ -12,17 +12,17 @@ import httpx
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.crypto.aesgcm_cipher import AesGcmCipher
-from connector.adapters.db import tables
-from connector.adapters.db.uow import SqlUnitOfWork
-from connector.adapters.valkey.client import make_client
-from connector.adapters.valkey.keys import KeyBuilder
-from connector.adapters.valkey.locks import ValkeyLock
-from connector.adapters.valkey.meta_cache import ValkeyOAuthMetaCache
-from connector.adapters.valkey.tool_cache import ValkeyToolCache
 from connector.api.app_factory import create_app
-from connector.domain.limits import PlanLimits
-from connector.wiring import Container
+from connector.platform.crypto.aesgcm_cipher import AesGcmCipher
+from connector.platform.db import tables
+from connector.platform.db.uow import SqlUnitOfWork
+from connector.platform.limits import PlanLimits
+from connector.platform.valkey.client import make_client
+from connector.platform.valkey.keys import KeyBuilder
+from connector.platform.valkey.locks import ValkeyLock
+from connector.platform.valkey.meta_cache import ValkeyOAuthMetaCache
+from connector.platform.valkey.tool_cache import ValkeyToolCache
+from connector.platform.wiring import Container
 from tests.fakes.fake_oauth_server import FakeOAuthServer
 from tests.fakes.ports import FakeEntitlements, FakeLimitsCache, FakeMetrics
 from tests.support import infra
@@ -117,7 +117,7 @@ class NotionEnv:
     async def tokens(self, conn: UUID) -> tuple[str, str | None]:
         """The decrypted access and refresh token of a connection (tests only)."""
         rec = await self.record(conn)
-        from connector.app.aad import aad_credentials
+        from connector.platform.aad import aad_credentials
 
         async with SqlUnitOfWork(self.engine) as uow:
             creds = await uow.credentials.get(conn)

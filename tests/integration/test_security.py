@@ -10,12 +10,12 @@ import pytest
 import yaml
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.db import tables
-from connector.adapters.http.outbound import OutboundHttp
 from connector.connectors.auth_kinds import DiscoveryOAuth
 from connector.connectors.loader import load_catalog
-from connector.domain.errors import CatalogError, ConnectorError
-from connector.domain.limits import PlanLimits
+from connector.platform.db import tables
+from connector.platform.errors import CatalogError, ConnectorError
+from connector.platform.http.outbound import OutboundHttp
+from connector.platform.limits import PlanLimits
 from tests.fakes.fake_mcp_server import HttpFailure
 from tests.support import infra
 from tests.support.containers import GATEWAY_SECRET, LLM_TOKEN, ROOT
@@ -110,7 +110,7 @@ async def test_a_callback_can_only_connect_the_user_who_started_the_sign_in(
             len(
                 await env.rows(
                     __import__(
-                        "connector.adapters.db.tables", fromlist=["connections"]
+                        "connector.platform.db.tables", fromlist=["connections"]
                     ).connections,
                     user_id=alice,
                 )

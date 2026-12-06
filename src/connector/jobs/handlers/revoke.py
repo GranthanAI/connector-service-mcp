@@ -10,10 +10,10 @@ from datetime import datetime
 
 import structlog
 
-from connector.app.aad import aad_job_payload
-from connector.domain.errors import AppMisconfigured
 from connector.domain.tokens import TokenSet
 from connector.jobs.handlers import JobContext, job_handler
+from connector.platform.aad import aad_job_payload
+from connector.platform.errors import AppMisconfigured
 
 log = structlog.get_logger("connector.revoke")
 

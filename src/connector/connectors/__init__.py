@@ -9,5 +9,5 @@ adapters.py        tool adapters       (`mcp.adapter`)
 registry.py        the one place that builds the four registries
 
 Adding an app needs none of this: copy connectors/_template/. Touch these modules only for a brand-new KIND of
-sign-in, account lookup, revoke or adapter. This package stays import-light on purpose: settings.py reads it.
+sign-in, account lookup, revoke or adapter. This package stays import-light on purpose: platform/settings.py reads it.
 """

@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from connector.api.app_factory import create_app
-from connector.domain.errors import (
+from connector.platform.errors import (
     HIDDEN_FROM_CALLERS,
     ConnectorError,
     DecryptError,

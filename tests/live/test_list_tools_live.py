@@ -14,7 +14,7 @@ import uuid
 
 import pytest
 
-from connector.wiring import build_container
+from connector.platform.wiring import build_container
 
 pytestmark = pytest.mark.live
 

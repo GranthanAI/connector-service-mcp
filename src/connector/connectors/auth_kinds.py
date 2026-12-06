@@ -18,13 +18,13 @@ from urllib.parse import urlsplit
 
 import structlog
 
-from connector.app.records import AuthServerMeta
 from connector.domain.catalog import AppSpec
-from connector.domain.errors import AppMisconfigured, AppUnavailable, CallTimeout
 from connector.domain.oauth import parse_www_authenticate
+from connector.platform.errors import AppMisconfigured, AppUnavailable, CallTimeout
+from connector.platform.records import AuthServerMeta
 
 if TYPE_CHECKING:
-    from connector.adapters.http.outbound import OutboundHttp
+    from connector.platform.http.outbound import OutboundHttp
 
 log = structlog.get_logger("connector.discovery")
 WELL_KNOWN_RESOURCE = "/.well-known/oauth-protected-resource"

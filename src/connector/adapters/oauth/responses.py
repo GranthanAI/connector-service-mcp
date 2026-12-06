@@ -4,7 +4,7 @@ from typing import Any
 
 import httpx
 
-from connector.domain.errors import AppRateLimited, AppUnavailable
+from connector.platform.errors import AppRateLimited, AppUnavailable
 
 
 def json_dict(response: httpx.Response) -> dict[str, Any]:

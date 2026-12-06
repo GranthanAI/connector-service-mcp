@@ -17,8 +17,8 @@ import uvicorn
 from fastapi import FastAPI, Response
 from fastapi.responses import JSONResponse
 
-from connector.app.ports import Probe
-from connector.observability import CONSUMER_LAG, metrics_payload
+from connector.platform.observability import CONSUMER_LAG, metrics_payload
+from connector.platform.ports import Probe
 
 log = structlog.get_logger("connector.worker_health")
 RELAY_STALE_AFTER_S = 60.0

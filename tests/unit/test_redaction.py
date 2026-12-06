@@ -2,7 +2,7 @@ import json
 
 import structlog
 
-from connector.redaction import REDACTED, redact, sentry_before_send, structlog_processor
+from connector.platform.redaction import REDACTED, redact, sentry_before_send, structlog_processor
 
 
 def test_bearer_strings_are_masked_anywhere() -> None:

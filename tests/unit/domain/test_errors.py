@@ -1,8 +1,8 @@
 import re
 from pathlib import Path
 
-from connector.domain import errors
-from connector.domain.errors import ConnectorError, all_error_classes
+from connector.platform import errors
+from connector.platform.errors import ConnectorError, all_error_classes
 
 HLD = Path(__file__).resolve().parents[3] / "docs" / "hld.md"
 

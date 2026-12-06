@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from connector.domain.connection import ConnStatus
-from connector.domain.limits import PlanLimits
+from connector.platform.limits import PlanLimits
 from tests.fakes.fake_mcp_server import HttpFailure
 from tests.support import infra
 from tests.support.mcp_env import mcp_env
@@ -71,7 +71,7 @@ async def test_schemas_are_trimmed(
         user = uuid4()
         await env.add_connection(user, "notion")
         # long descriptions and examples from the server are cut before they reach the analyzer prompt
-        from connector.app.records import RemoteTool
+        from connector.platform.records import RemoteTool
 
         conn = (await env.container.uow_factory().__aenter__()).connections  # noqa: F841 (just proves the repo opens)
         long = {
@@ -304,7 +304,7 @@ async def test_p95_of_a_warm_list_is_under_30_ms(
 
 class _NoLimit:
     async def take(self, bucket: str, key: str):  # type: ignore[no-untyped-def]
-        from connector.app.records import RateDecision
+        from connector.platform.records import RateDecision
 
         return RateDecision(True)
 

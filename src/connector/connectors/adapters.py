@@ -1,5 +1,5 @@
 """Tool adapters: `mcp.adapter` in connector.yaml. A new adapter is one class with a `build(outbound)` classmethod and
-the ConnectorAdapter methods (app/ports.py), plus one line in DICT.
+the ConnectorAdapter methods (platform/ports.py), plus one line in DICT.
 
 remote_mcp                    a remote MCP server over HTTP (adapters/mcp/remote_adapter.py)
 native:<module>:<Class>       an adapter of your own, imported by name: `native:my_pkg.my_module:MyAdapter`. The

@@ -15,7 +15,7 @@ import uuid
 import httpx
 import pytest
 
-from connector.settings import get_settings
+from connector.platform.settings import get_settings
 
 pytestmark = pytest.mark.live
 BASE = "http://127.0.0.1:8011/connectors/v1"

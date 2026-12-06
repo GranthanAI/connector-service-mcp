@@ -6,7 +6,7 @@ from typing import Any
 import grpc
 import pytest
 
-from connector.adapters.billing.grpc_client import BillingGrpcClient
+from connector.platform.billing.grpc_client import BillingGrpcClient
 from tests.unit.test_settings import problems
 
 

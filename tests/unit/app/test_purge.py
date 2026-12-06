@@ -5,20 +5,20 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from connector.adapters.ids import SequentialIds
 from connector.adapters.oauth.client_store import EnvClientResolver
-from connector.app.aad import aad_credentials
 from connector.app.catalog_service import ListApps
 from connector.app.connections import Disconnect, ListConnections
-from connector.app.context import RequestContext
 from connector.app.deleted_users import DeletedUsers
-from connector.app.plan_gate import PlanGate
 from connector.app.purge import CONSUMER, PurgeUser
-from connector.app.records import ConnectionRecord, CredentialRecord, ToolCallRecord
 from connector.connectors.loader import load_catalog
 from connector.domain.connection import ConnStatus
-from connector.domain.errors import AccountDeleted
-from connector.domain.limits import PlanLimits
+from connector.platform.aad import aad_credentials
+from connector.platform.context import RequestContext
+from connector.platform.errors import AccountDeleted
+from connector.platform.limits import PlanLimits
+from connector.platform.plan_gate import PlanGate
+from connector.platform.records import ConnectionRecord, CredentialRecord, ToolCallRecord
+from connector.platform.uuid7 import SequentialIds
 from tests.fakes.ports import (
     FakeCipher,
     FakeDeletedUserCache,

@@ -25,10 +25,9 @@ from fastapi.routing import APIRoute
 from starlette.responses import Response as StarletteResponse
 
 from connector.api.errors import render
-from connector.app.aad import aad_idempotency
-from connector.app.context import current_context
-from connector.app.records import IdemInProgress, IdemMismatch, IdemReplay, Sealed
-from connector.domain.errors import (
+from connector.platform.aad import aad_idempotency
+from connector.platform.context import current_context
+from connector.platform.errors import (
     ConnectorError,
     DecryptError,
     IdempotencyInProgress,
@@ -36,6 +35,7 @@ from connector.domain.errors import (
     IdempotencyMismatch,
     Unauthenticated,
 )
+from connector.platform.records import IdemInProgress, IdemMismatch, IdemReplay, Sealed
 
 LOCK_SECONDS = 30
 DAY_SECONDS = 24 * 3600

@@ -1,4 +1,4 @@
-"""create_app(container): routers, middleware and lifespan. The container is built in wiring.py.
+"""create_app(container): routers, middleware and lifespan. The container is built in platform/wiring.py.
 
 Middleware, outermost first (LLD 7.1): Correlation (also the 500 INTERNAL safety net), BodyLimit, GatewayAuth,
 ServiceAuth; then the exception handlers of the framework's ExceptionMiddleware.
@@ -23,7 +23,7 @@ from connector.api.public.apps import router as apps_router
 from connector.api.public.connect import router as connect_router
 from connector.api.public.connections import router as connections_router
 from connector.api.public.oauth_callback import router as callback_router
-from connector.wiring import Container
+from connector.platform.wiring import Container
 
 
 def create_app(container: Container) -> FastAPI:

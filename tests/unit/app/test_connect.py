@@ -6,16 +6,14 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from connector.adapters.ids import SequentialIds
-from connector.app.aad import aad_credentials, aad_job_payload
 from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
-from connector.app.context import RequestContext
 from connector.app.deleted_users import DeletedUsers
-from connector.app.plan_gate import PlanGate
-from connector.app.records import ConnectionRecord, OAuthStatePayload
 from connector.connectors.loader import load_catalog
 from connector.domain.connection import ConnStatus
-from connector.domain.errors import (
+from connector.domain.oauth import OAuthState, PkcePair
+from connector.platform.aad import aad_credentials, aad_job_payload
+from connector.platform.context import RequestContext
+from connector.platform.errors import (
     AlreadyConnected,
     AppNotSupported,
     AppUnavailable,
@@ -26,8 +24,10 @@ from connector.domain.errors import (
     OAuthStateInvalid,
     RateLimited,
 )
-from connector.domain.limits import PlanLimits
-from connector.domain.oauth import OAuthState, PkcePair
+from connector.platform.limits import PlanLimits
+from connector.platform.plan_gate import PlanGate
+from connector.platform.records import ConnectionRecord, OAuthStatePayload
+from connector.platform.uuid7 import SequentialIds
 from tests.fakes.ports import (
     FakeAccountInfo,
     FakeCipher,

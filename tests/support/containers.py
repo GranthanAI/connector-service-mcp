@@ -5,19 +5,14 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-from connector.adapters.http.outbound import OutboundHttp
-from connector.adapters.ids import Uuid7Generator
-from connector.adapters.kafka.producer import KafkaProducer
 from connector.adapters.mcp.remote_adapter import RemoteMcpAdapter
 from connector.adapters.mcp.session_factory import PerCallSessionFactory
-from connector.adapters.metrics import PrometheusMetrics
 from connector.adapters.oauth.account_info import AccountInfoRouter
 from connector.adapters.oauth.client_store import EnvClientResolver
 from connector.adapters.oauth.discovery import OAuthMetadataDiscovery
 from connector.adapters.oauth.registration import ClientResolver
 from connector.adapters.oauth.token_client import TokenClient
 from connector.adapters.resilience.guard import ResilienceGuard
-from connector.adapters.valkey.keys import KeyBuilder
 from connector.app.actions import (
     ActionViews,
     ApproveAction,
@@ -33,8 +28,19 @@ from connector.app.catalog_service import ListApps
 from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
 from connector.app.connections import Disconnect, ListConnections
 from connector.app.deleted_users import DeletedUsers
-from connector.app.plan_gate import PlanGate
-from connector.app.ports import (
+from connector.app.purge import PurgeUser
+from connector.app.token_service import TokenService
+from connector.app.tool_service import CallTool, ListUserTools, ToolFetcher
+from connector.connectors.loader import load_catalog
+from connector.connectors.registry import build_registry
+from connector.domain.catalog import Catalog
+from connector.jobs.handlers import JobDeps
+from connector.platform.crypto.rekey import ReencryptOldKeys
+from connector.platform.http.outbound import OutboundHttp
+from connector.platform.kafka.producer import KafkaProducer
+from connector.platform.metrics import PrometheusMetrics
+from connector.platform.plan_gate import PlanGate
+from connector.platform.ports import (
     AppGuard,
     AuditSink,
     Clock,
@@ -54,16 +60,10 @@ from connector.app.ports import (
     ToolCache,
     UnitOfWork,
 )
-from connector.app.purge import PurgeUser
-from connector.app.rekey import ReencryptOldKeys
-from connector.app.token_service import TokenService
-from connector.app.tool_service import CallTool, ListUserTools, ToolFetcher
-from connector.connectors.loader import load_catalog
-from connector.connectors.registry import build_registry
-from connector.domain.catalog import Catalog
-from connector.jobs.handlers import JobDeps
-from connector.settings import Settings
-from connector.wiring import Container
+from connector.platform.settings import Settings
+from connector.platform.uuid7 import Uuid7Generator
+from connector.platform.valkey.keys import KeyBuilder
+from connector.platform.wiring import Container
 from tests.fakes.ports import (
     FakeAuditSink,
     FakeCipher,

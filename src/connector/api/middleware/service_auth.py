@@ -11,8 +11,8 @@ import structlog
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from connector.api.errors import problem_response
-from connector.app.context import RequestContext, current_context, set_context
-from connector.domain.errors import Unauthenticated
+from connector.platform.context import RequestContext, current_context, set_context
+from connector.platform.errors import Unauthenticated
 
 log = structlog.get_logger("connector.auth")
 PREFIX = "/internal/"

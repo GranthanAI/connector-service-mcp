@@ -11,9 +11,9 @@ from datetime import timedelta
 
 import structlog
 
-from connector.app.ports import Clock, SecretCipher, UnitOfWork
-from connector.app.records import JobRecord
 from connector.jobs.handlers import Handler, JobContext, JobDeps
+from connector.platform.ports import Clock, SecretCipher, UnitOfWork
+from connector.platform.records import JobRecord
 
 log = structlog.get_logger("connector.jobs")
 BASE_BACKOFF_S = 60

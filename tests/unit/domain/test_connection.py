@@ -5,8 +5,8 @@ from uuid import UUID
 import pytest
 
 from connector.domain.connection import Connection, ConnEvent, ConnStatus
-from connector.domain.errors import InvalidTransition
-from connector.domain.ids import ConnectionId, UserId
+from connector.platform.errors import InvalidTransition
+from connector.platform.ids import ConnectionId, UserId
 
 T0 = datetime(2026, 11, 30, 12, tzinfo=UTC)
 T1 = T0 + timedelta(minutes=5)

@@ -13,8 +13,8 @@ from datetime import timedelta
 
 import structlog
 
-from connector.domain.errors import ConnectorError
 from connector.jobs.handlers import JobContext, job_handler
+from connector.platform.errors import ConnectorError
 
 log = structlog.get_logger("connector.proactive_refresh")
 BATCH = 200

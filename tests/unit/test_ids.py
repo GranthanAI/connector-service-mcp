@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from connector.adapters.ids import SequentialIds, Uuid7Generator
+from connector.platform.uuid7 import SequentialIds, Uuid7Generator
 
 
 def test_uuid7_layout_and_order() -> None:

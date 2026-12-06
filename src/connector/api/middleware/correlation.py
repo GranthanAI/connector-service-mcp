@@ -12,7 +12,7 @@ import structlog
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from connector.app.context import RequestContext, set_context
+from connector.platform.context import RequestContext, set_context
 
 HEADER = "x-correlation-id"
 TRACE_HEADER = "x-trace-id"

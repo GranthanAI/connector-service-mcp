@@ -7,19 +7,19 @@ from uuid import UUID
 
 import structlog
 
-from connector.app import events
-from connector.app.aad import aad_credentials
-from connector.app.context import RequestContext
 from connector.app.deleted_users import DeletedUsers
-from connector.app.events import DisconnectReason
-from connector.app.ports import Clock, IdGenerator, SecretCipher, ToolCache, UnitOfWork
-from connector.app.records import ConnectionEventRecord, ConnectionRecord, CredentialRecord
 from connector.app.revoke_queue import queue_revoke
 from connector.domain.catalog import Catalog, revokes_at_app
 from connector.domain.connection import Connection, ConnEvent, ConnStatus
-from connector.domain.errors import DecryptError, NotConnected
-from connector.domain.ids import ConnectionId, UserId
 from connector.domain.tokens import TokenSet
+from connector.platform import events
+from connector.platform.aad import aad_credentials
+from connector.platform.context import RequestContext
+from connector.platform.errors import DecryptError, NotConnected
+from connector.platform.events import DisconnectReason
+from connector.platform.ids import ConnectionId, UserId
+from connector.platform.ports import Clock, IdGenerator, SecretCipher, ToolCache, UnitOfWork
+from connector.platform.records import ConnectionEventRecord, ConnectionRecord, CredentialRecord
 
 log = structlog.get_logger("connector.connections")
 

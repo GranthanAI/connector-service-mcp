@@ -15,9 +15,9 @@ from connector.api.internal.models import (
     ToolOut,
 )
 from connector.app.actions import CallToolConfirm as ConfirmationRequired
-from connector.app.context import RequestContext
 from connector.app.tool_service import CallToolCommand
-from connector.domain.errors import RateLimited
+from connector.platform.context import RequestContext
+from connector.platform.errors import RateLimited
 
 router = APIRouter(tags=["internal"])
 LlmCaller = Annotated[RequestContext, Depends(require_caller("llm"))]

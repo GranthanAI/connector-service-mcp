@@ -16,9 +16,19 @@ from types import TracebackType
 from typing import Any, Self
 from uuid import UUID
 
-from connector.adapters.kafka.codec import EventCodec
-from connector.app.events import OutboxEvent
-from connector.app.records import (
+from connector.domain.catalog import AppSpec
+from connector.domain.connection import ConnStatus
+from connector.domain.tokens import TokenSet
+from connector.platform.errors import (
+    AlreadyConnected,
+    AppNotSupported,
+    BillingUnavailable,
+    DecryptError,
+)
+from connector.platform.events import OutboxEvent
+from connector.platform.kafka.codec import EventCodec
+from connector.platform.limits import PlanLimits
+from connector.platform.records import (
     AccountLabel,
     ActionRecord,
     AuthServerMeta,
@@ -44,16 +54,6 @@ from connector.app.records import (
     Sealed,
     ToolCallRecord,
 )
-from connector.domain.catalog import AppSpec
-from connector.domain.connection import ConnStatus
-from connector.domain.errors import (
-    AlreadyConnected,
-    AppNotSupported,
-    BillingUnavailable,
-    DecryptError,
-)
-from connector.domain.limits import PlanLimits
-from connector.domain.tokens import TokenSet
 from tests.support.clock import FrozenClock
 
 

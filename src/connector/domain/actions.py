@@ -14,8 +14,8 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-from connector.domain.errors import ActionExpired, ActionNotPending, InvalidTransition
-from connector.domain.ids import ActionId, ConnectionId, UserId
+from connector.platform.errors import ActionExpired, ActionNotPending, InvalidTransition
+from connector.platform.ids import ActionId, ConnectionId, UserId
 
 ACTION_TTL = timedelta(minutes=10)
 MAX_VALUE_CHARS = 80

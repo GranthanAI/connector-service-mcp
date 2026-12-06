@@ -5,9 +5,9 @@ import json
 from datetime import datetime
 from uuid import UUID
 
-from connector.app.aad import aad_job_payload
-from connector.app.ports import SecretCipher, UnitOfWork
 from connector.domain.tokens import TokenSet
+from connector.platform.aad import aad_job_payload
+from connector.platform.ports import SecretCipher, UnitOfWork
 
 REVOKE_ATTEMPTS = 6
 

@@ -12,13 +12,13 @@ from aiokafka import AIOKafkaConsumer
 from aiokafka.admin import AIOKafkaAdminClient, NewTopic
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.db import tables
-from connector.adapters.db.uow import SqlUnitOfWork
-from connector.adapters.kafka.codec import EventCodec
-from connector.adapters.kafka.outbox_relay import OutboxRelay
-from connector.adapters.kafka.producer import KafkaProducer
-from connector.adapters.kafka.topics import PRODUCED_TOPICS
-from connector.app import events
+from connector.platform import events
+from connector.platform.db import tables
+from connector.platform.db.uow import SqlUnitOfWork
+from connector.platform.kafka.codec import EventCodec
+from connector.platform.kafka.outbox_relay import OutboxRelay
+from connector.platform.kafka.producer import KafkaProducer
+from connector.platform.kafka.topics import PRODUCED_TOPICS
 from tests.support import infra
 from tests.support.clock import FrozenClock
 

@@ -14,12 +14,30 @@ from uuid import UUID
 
 import structlog
 
-from connector.app import events
-from connector.app.aad import aad_credentials
-from connector.app.context import RequestContext
 from connector.app.deleted_users import DeletedUsers
-from connector.app.plan_gate import PlanGate
-from connector.app.ports import (
+from connector.app.revoke_queue import queue_revoke
+from connector.domain.catalog import AppSpec, Catalog
+from connector.domain.connection import Connection, ConnEvent, ConnStatus
+from connector.domain.oauth import DEFAULT_RETURN_TO, OAuthState, PkcePair, safe_return_to
+from connector.domain.tokens import TokenSet
+from connector.platform import events
+from connector.platform.aad import aad_credentials
+from connector.platform.context import RequestContext
+from connector.platform.errors import (
+    AlreadyConnected,
+    AppNotSupported,
+    ConnectorError,
+    ConnectorLimit,
+    NotConnected,
+    OAuthDenied,
+    OAuthExchangeFailed,
+    OAuthStateInvalid,
+    RateLimited,
+)
+from connector.platform.ids import ConnectionId, UserId
+from connector.platform.limits import can_connect
+from connector.platform.plan_gate import PlanGate
+from connector.platform.ports import (
     AccountInfo,
     Clock,
     IdGenerator,
@@ -33,7 +51,7 @@ from connector.app.ports import (
     ToolCache,
     UnitOfWork,
 )
-from connector.app.records import (
+from connector.platform.records import (
     AccountLabel,
     AuthServerMeta,
     ConnectionEventRecord,
@@ -42,24 +60,6 @@ from connector.app.records import (
     OAuthClient,
     OAuthStatePayload,
 )
-from connector.app.revoke_queue import queue_revoke
-from connector.domain.catalog import AppSpec, Catalog
-from connector.domain.connection import Connection, ConnEvent, ConnStatus
-from connector.domain.errors import (
-    AlreadyConnected,
-    AppNotSupported,
-    ConnectorError,
-    ConnectorLimit,
-    NotConnected,
-    OAuthDenied,
-    OAuthExchangeFailed,
-    OAuthStateInvalid,
-    RateLimited,
-)
-from connector.domain.ids import ConnectionId, UserId
-from connector.domain.limits import can_connect
-from connector.domain.oauth import DEFAULT_RETURN_TO, OAuthState, PkcePair, safe_return_to
-from connector.domain.tokens import TokenSet
 
 log = structlog.get_logger("connector.connect")
 _BACKGROUND: set[asyncio.Task[None]] = set()  # keeps fire-and-forget tasks alive until they finish

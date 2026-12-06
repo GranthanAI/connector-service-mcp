@@ -7,7 +7,7 @@ import pytest
 import structlog
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.db import tables
+from connector.platform.db import tables
 from tests.support import infra
 from tests.support.notion_env import CALLBACK, FRONTEND, GATEWAY_CALLBACK, notion_env
 

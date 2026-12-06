@@ -14,15 +14,15 @@ from uuid import uuid4
 import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.db.uow import SqlUnitOfWork
-from connector.adapters.valkey.client import make_client
-from connector.adapters.valkey.keys import KeyBuilder
-from connector.adapters.valkey.locks import ValkeyLock
-from connector.adapters.valkey.meta_cache import ValkeyOAuthMetaCache
-from connector.adapters.valkey.tool_cache import ValkeyToolCache
 from connector.api.app_factory import create_app
 from connector.connectors.loader import load_catalog
-from connector.domain.limits import PlanLimits
+from connector.platform.db.uow import SqlUnitOfWork
+from connector.platform.limits import PlanLimits
+from connector.platform.valkey.client import make_client
+from connector.platform.valkey.keys import KeyBuilder
+from connector.platform.valkey.locks import ValkeyLock
+from connector.platform.valkey.meta_cache import ValkeyOAuthMetaCache
+from connector.platform.valkey.tool_cache import ValkeyToolCache
 from tests.fakes.fake_mcp_server import FakeMcpServer
 from tests.fakes.fake_oauth_server import FakeOAuthServer
 from tests.fakes.ports import FakeEntitlements, FakeLimitsCache, FakeMetrics

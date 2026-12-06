@@ -10,7 +10,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from connector.adapters.kafka.schemas import event_json_schemas
 from connector.api.internal.ping import router as ping_router
 from connector.api.internal.tools import router as tools_router
 from connector.api.internal.users import router as users_router
@@ -18,6 +17,7 @@ from connector.api.public.actions import router as actions_router
 from connector.api.public.apps import router as apps_router
 from connector.api.public.connect import router as connect_router
 from connector.api.public.connections import router as connections_router
+from connector.platform.kafka.schemas import event_json_schemas
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACTS = ROOT / "contracts"

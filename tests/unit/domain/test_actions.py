@@ -10,8 +10,8 @@ from connector.domain.actions import (
     PendingAction,
     render_summary,
 )
-from connector.domain.errors import ActionExpired, ActionNotPending, InvalidTransition
-from connector.domain.ids import ActionId, ConnectionId, UserId
+from connector.platform.errors import ActionExpired, ActionNotPending, InvalidTransition
+from connector.platform.ids import ActionId, ConnectionId, UserId
 
 T0 = datetime(2026, 11, 30, 12, tzinfo=UTC)
 

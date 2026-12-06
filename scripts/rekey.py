@@ -10,8 +10,8 @@ It prints how many rows it moved and how many it could not read. Remove the old 
 import asyncio
 import sys
 
-from connector.settings import get_settings
-from connector.wiring import build_container
+from connector.platform.settings import get_settings
+from connector.platform.wiring import build_container
 
 
 async def run() -> int:

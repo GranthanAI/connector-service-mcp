@@ -6,8 +6,6 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from connector.adapters.ids import SequentialIds
-from connector.app.aad import aad_action_args, aad_action_result
 from connector.app.actions import (
     ActionViews,
     CreatePendingAction,
@@ -17,19 +15,21 @@ from connector.app.actions import (
     WriteCounter,
     _first_url,
 )
-from connector.app.context import RequestContext
-from connector.app.records import ActionRecord, ConnectionRecord
 from connector.connectors.loader import load_catalog
 from connector.domain.actions import ActionStatus
 from connector.domain.connection import ConnStatus
-from connector.domain.errors import (
+from connector.platform.aad import aad_action_args, aad_action_result
+from connector.platform.context import RequestContext
+from connector.platform.errors import (
     ActionAlreadyPending,
     ActionExpired,
     ActionNotFound,
     ActionNotPending,
     WriteLimitReached,
 )
-from connector.domain.limits import UNLIMITED
+from connector.platform.limits import UNLIMITED
+from connector.platform.records import ActionRecord, ConnectionRecord
+from connector.platform.uuid7 import SequentialIds
 from tests.fakes.ports import FakeCipher, FakeState, FakeWriteCountStore, make_uow_factory
 from tests.support.clock import FrozenClock
 from tests.support.containers import ROOT

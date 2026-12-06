@@ -10,9 +10,9 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse, RedirectResponse
 from starlette.routing import Route
 
-from connector.adapters.http.outbound import OutboundHttp
 from connector.domain.catalog import Catalog
-from connector.domain.errors import AppMisconfigured, AppUnavailable, CallTimeout
+from connector.platform.errors import AppMisconfigured, AppUnavailable, CallTimeout
+from connector.platform.http.outbound import OutboundHttp
 from tests.fakes.fake_oauth_server import FakeOAuthServer
 from tests.support.containers import ROOT
 

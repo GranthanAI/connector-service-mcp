@@ -22,31 +22,14 @@ import structlog
 from connector.app.actions import CallToolConfirm, CreatePendingAction, WriteCounter
 from connector.app.convert import domain_connection
 from connector.app.deleted_users import DeletedUsers
-from connector.app.plan_gate import PlanGate
-from connector.app.ports import (
-    AppGuard,
-    AuditSink,
-    Clock,
-    ConcurrencyLimiter,
-    ConnectorAdapter,
-    IdGenerator,
-    Metrics,
-    RateLimiter,
-    ToolCache,
-    UnitOfWork,
-)
-from connector.app.records import (
-    ConnectionRecord,
-    ExposedTool,
-    RemoteResult,
-    RemoteTool,
-    ToolCallRecord,
-)
 from connector.app.token_service import TokenService
-from connector.domain.calendar import seconds_until_ist_midnight
 from connector.domain.catalog import AppSpec, Catalog, Risk
 from connector.domain.connection import ConnStatus
-from connector.domain.errors import (
+from connector.domain.policy import Decision, decide_call
+from connector.domain.results import flatten_content, truncate_text
+from connector.domain.schemas import trim_schema, validate_args
+from connector.platform.calendar import seconds_until_ist_midnight
+from connector.platform.errors import (
     AppAuthError,
     CallTimeout,
     ConnectorError,
@@ -61,10 +44,27 @@ from connector.domain.errors import (
     WriteLimitReached,
     WriteNotInPlan,
 )
-from connector.domain.limits import PlanLimits, can_write, pick_usable_connections
-from connector.domain.policy import Decision, decide_call
-from connector.domain.results import flatten_content, truncate_text
-from connector.domain.schemas import trim_schema, validate_args
+from connector.platform.limits import PlanLimits, can_write, pick_usable_connections
+from connector.platform.plan_gate import PlanGate
+from connector.platform.ports import (
+    AppGuard,
+    AuditSink,
+    Clock,
+    ConcurrencyLimiter,
+    ConnectorAdapter,
+    IdGenerator,
+    Metrics,
+    RateLimiter,
+    ToolCache,
+    UnitOfWork,
+)
+from connector.platform.records import (
+    ConnectionRecord,
+    ExposedTool,
+    RemoteResult,
+    RemoteTool,
+    ToolCallRecord,
+)
 
 log = structlog.get_logger("connector.tools")
 USER_LIST_TTL_S = 300

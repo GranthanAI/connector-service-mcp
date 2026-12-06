@@ -21,11 +21,11 @@ from uuid import UUID
 
 import structlog
 
-from connector.app.context import RequestContext
 from connector.app.deleted_users import DeletedUsers
-from connector.app.events import DisconnectReason
-from connector.app.ports import Clock, ToolCache, UnitOfWork
-from connector.domain.errors import NotConnected
+from connector.platform.context import RequestContext
+from connector.platform.errors import NotConnected
+from connector.platform.events import DisconnectReason
+from connector.platform.ports import Clock, ToolCache, UnitOfWork
 
 log = structlog.get_logger("connector.purge")
 

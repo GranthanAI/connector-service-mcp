@@ -11,17 +11,17 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.crypto.aesgcm_cipher import AesGcmCipher
-from connector.adapters.db import tables
-from connector.adapters.db.uow import SqlUnitOfWork
-from connector.adapters.valkey.client import make_client
-from connector.adapters.valkey.keys import KeyBuilder
-from connector.adapters.valkey.tool_cache import ValkeyToolCache
 from connector.api.app_factory import create_app
-from connector.app.aad import aad_credentials, aad_job_payload
-from connector.app.records import ConnectionRecord, CredentialRecord
 from connector.domain.connection import ConnStatus
-from connector.domain.limits import PlanLimits
+from connector.platform.aad import aad_credentials, aad_job_payload
+from connector.platform.crypto.aesgcm_cipher import AesGcmCipher
+from connector.platform.db import tables
+from connector.platform.db.uow import SqlUnitOfWork
+from connector.platform.limits import PlanLimits
+from connector.platform.records import ConnectionRecord, CredentialRecord
+from connector.platform.valkey.client import make_client
+from connector.platform.valkey.keys import KeyBuilder
+from connector.platform.valkey.tool_cache import ValkeyToolCache
 from tests.fakes.ports import FakeEntitlements, FakeLimitsCache
 from tests.support import infra
 from tests.support.clock import FrozenClock
@@ -255,7 +255,7 @@ async def test_disconnect_revokes_queues_one_sealed_job_and_emits_one_event(env:
     assert ACCESS not in json.dumps(jobs[0].payload)
     sealed = bytes(jobs[0].payload_sealed)
     assert ACCESS.encode() not in sealed and REFRESH.encode() not in sealed  # still encrypted
-    from connector.app.records import Sealed
+    from connector.platform.records import Sealed
 
     plain = json.loads(
         CIPHER.decrypt(
@@ -357,7 +357,7 @@ async def test_a_connection_whose_credentials_cannot_be_read_can_still_be_discon
     ) as uow:  # the stored tokens no longer decrypt (for example a lost key)
         rec = await uow.credentials.get(conn)
         assert rec is not None
-        from connector.app.records import Sealed
+        from connector.platform.records import Sealed
 
         await uow.credentials.upsert(
             CredentialRecord(conn, Sealed(rec.key_id, b"\x00" * 40), None, None, NOW)

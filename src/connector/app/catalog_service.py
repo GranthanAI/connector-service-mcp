@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from connector.app.deleted_users import DeletedUsers
-from connector.app.plan_gate import PlanGate
-from connector.app.ports import OAuthClientResolver, UnitOfWork
-from connector.app.records import ConnectionRecord
 from connector.domain.catalog import Catalog, revokes_at_app
 from connector.domain.connection import ConnStatus
+from connector.platform.plan_gate import PlanGate
+from connector.platform.ports import OAuthClientResolver, UnitOfWork
+from connector.platform.records import ConnectionRecord
 
 
 @dataclass(frozen=True)

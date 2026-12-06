@@ -19,12 +19,12 @@ import uuid
 
 import httpx
 
-from connector.settings import get_settings
+from connector.platform.settings import get_settings
 
 
 async def force_refresh(conn_id: uuid.UUID) -> int:
     """get_fresh_token(force=True) for one connection, then show when its credentials were last written (no tokens)."""
-    from connector.wiring import build_container
+    from connector.platform.wiring import build_container
 
     container = build_container(get_settings())
     try:

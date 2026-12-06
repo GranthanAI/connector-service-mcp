@@ -6,14 +6,14 @@ from uuid import uuid4
 
 import pytest
 
-from connector.adapters.valkey.client import make_client
-from connector.adapters.valkey.keys import KeyBuilder
-from connector.adapters.valkey.locks import ValkeyLock
-from connector.adapters.valkey.oauth_state import ValkeyOAuthStateStore
-from connector.adapters.valkey.rate_limit import Bucket, ValkeyConcurrencyLimiter, ValkeyRateLimiter
-from connector.adapters.valkey.tool_cache import ValkeyToolCache
-from connector.app.records import ExposedTool, OAuthStatePayload, RemoteTool
-from connector.domain.errors import AppUnavailable
+from connector.platform.errors import AppUnavailable
+from connector.platform.records import ExposedTool, OAuthStatePayload, RemoteTool
+from connector.platform.valkey.client import make_client
+from connector.platform.valkey.keys import KeyBuilder
+from connector.platform.valkey.locks import ValkeyLock
+from connector.platform.valkey.oauth_state import ValkeyOAuthStateStore
+from connector.platform.valkey.rate_limit import Bucket, ValkeyConcurrencyLimiter, ValkeyRateLimiter
+from connector.platform.valkey.tool_cache import ValkeyToolCache
 from tests.support import infra
 
 

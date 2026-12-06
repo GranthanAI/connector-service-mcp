@@ -9,14 +9,13 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.db import tables
-from connector.adapters.db.uow import SqlUnitOfWork
-from connector.app.aad import aad_action_args
 from connector.app.actions import ExpireActions
-from connector.app.context import RequestContext
-from connector.app.records import RemoteTool, Sealed
 from connector.domain.actions import ActionStatus
-from connector.domain.errors import (
+from connector.platform.aad import aad_action_args
+from connector.platform.context import RequestContext
+from connector.platform.db import tables
+from connector.platform.db.uow import SqlUnitOfWork
+from connector.platform.errors import (
     ActionAlreadyPending,
     ActionExpired,
     ActionNotFound,
@@ -26,7 +25,8 @@ from connector.domain.errors import (
     WriteLimitReached,
     WriteNotInPlan,
 )
-from connector.domain.limits import PlanLimits
+from connector.platform.limits import PlanLimits
+from connector.platform.records import RemoteTool, Sealed
 from tests.fakes.fake_mcp_server import HttpFailure
 from tests.support import infra
 from tests.support.mcp_env import McpEnv, mcp_env
@@ -265,7 +265,7 @@ async def test_the_twenty_first_write_of_the_ist_day_is_refused_with_retry_after
 
 class _AllowAll:
     async def take(self, bucket: str, key: str):  # type: ignore[no-untyped-def]
-        from connector.app.records import RateDecision
+        from connector.platform.records import RateDecision
 
         return RateDecision(True)
 
@@ -390,7 +390,7 @@ async def test_a_schema_change_between_planning_and_approval_makes_the_action_st
 async def test_a_deleted_user_cannot_approve(
     app_engine: AsyncEngine, valkey_box: infra.ValkeySandbox
 ) -> None:
-    from connector.domain.errors import AccountDeleted
+    from connector.platform.errors import AccountDeleted
 
     async with mcp_env(app_engine, valkey_box) as env:
         user, _ = await ready(env)

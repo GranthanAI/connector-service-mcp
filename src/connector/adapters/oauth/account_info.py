@@ -6,11 +6,11 @@ only picks the source by that name.
 
 from collections.abc import Mapping
 
-from connector.app.ports import AccountInfo
-from connector.app.records import AccountLabel
 from connector.domain.catalog import AppSpec
-from connector.domain.errors import AppMisconfigured
 from connector.domain.tokens import TokenSet
+from connector.platform.errors import AppMisconfigured
+from connector.platform.ports import AccountInfo
+from connector.platform.records import AccountLabel
 
 
 class AccountInfoRouter:

@@ -8,9 +8,11 @@ import pytest
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.db.repos.connections import to_domain
-from connector.adapters.db.uow import SqlUnitOfWork
-from connector.app.records import (
+from connector.domain.connection import ConnStatus
+from connector.platform.db.repos.connections import to_domain
+from connector.platform.db.uow import SqlUnitOfWork
+from connector.platform.errors import AlreadyConnected
+from connector.platform.records import (
     ActionRecord,
     ConnectionEventRecord,
     ConnectionRecord,
@@ -24,8 +26,6 @@ from connector.app.records import (
     OutboxRecord,
     Sealed,
 )
-from connector.domain.connection import ConnStatus
-from connector.domain.errors import AlreadyConnected
 
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
@@ -263,7 +263,7 @@ async def test_oauth_clients(app_engine: AsyncEngine) -> None:
             async with uow._conn.begin_nested():  # type: ignore[union-attr]
                 import sqlalchemy as sa
 
-                from connector.adapters.db import tables
+                from connector.platform.db import tables
 
                 await uow._conn.execute(  # type: ignore[union-attr]
                     sa.update(tables.oauth_clients)
@@ -573,7 +573,7 @@ def replace_record(rec: ActionRecord, status_error: str) -> ActionRecord:
 async def test_one_pending_action_per_message_but_decided_ones_do_not_block(
     app_engine: AsyncEngine,
 ) -> None:
-    from connector.domain.errors import ActionAlreadyPending
+    from connector.platform.errors import ActionAlreadyPending
 
     user = uuid4()
     conn = await _connection(app_engine, user)

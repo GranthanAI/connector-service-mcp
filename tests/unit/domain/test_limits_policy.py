@@ -3,9 +3,9 @@ from uuid import UUID
 
 from connector.domain.catalog import Risk, ToolSpec
 from connector.domain.connection import Connection, ConnEvent
-from connector.domain.ids import ConnectionId, UserId
-from connector.domain.limits import PlanLimits, can_connect, can_write, pick_usable_connections
 from connector.domain.policy import Decision, decide_call
+from connector.platform.ids import ConnectionId, UserId
+from connector.platform.limits import PlanLimits, can_connect, can_write, pick_usable_connections
 
 T0 = datetime(2026, 11, 1, tzinfo=UTC)
 FREE, PRO, MAX = PlanLimits(1, 0), PlanLimits(5, 20), PlanLimits(-1, -1)

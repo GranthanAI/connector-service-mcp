@@ -7,14 +7,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from connector.adapters.resilience.breaker import BreakerState, CircuitBreaker
 from connector.adapters.resilience.bulkhead import Bulkhead
-from connector.domain.errors import (
+from connector.platform.errors import (
     AppRateLimited,
     AppUnavailable,
     CallTimeout,
     RateLimited,
     ToolFailed,
 )
-from connector.observability import BREAKER_STATE, BULKHEAD_REJECTED
+from connector.platform.observability import BREAKER_STATE, BULKHEAD_REJECTED
 from tests.fakes.fake_mcp_server import HttpFailure
 from tests.support import infra
 from tests.support.clock import FrozenClock

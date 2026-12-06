@@ -5,9 +5,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.db import tables
 from connector.adapters.oauth.registration import ClientResolver
-from connector.domain.errors import NeedsReauth
+from connector.platform.db import tables
+from connector.platform.errors import NeedsReauth
 from tests.support import infra
 from tests.support.notion_env import CALLBACK, GATEWAY_CALLBACK, notion_env
 

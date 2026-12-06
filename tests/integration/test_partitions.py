@@ -4,8 +4,8 @@ from uuid import uuid4
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.db import partitions
-from connector.adapters.db.tables import tool_calls
+from connector.platform.db import partitions
+from connector.platform.db.tables import tool_calls
 
 
 async def names(engine: AsyncEngine) -> list[str]:

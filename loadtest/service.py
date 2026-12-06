@@ -16,9 +16,9 @@ from tests.support import infra
 from tests.support.mcp_env import mcp_env
 
 from connector.adapters.audit.batch_writer import AuditBatchWriter
-from connector.adapters.db.uow import SqlUnitOfWork
-from connector.domain.limits import PlanLimits
-from connector.observability import AUDIT_DROPPED
+from connector.platform.db.uow import SqlUnitOfWork
+from connector.platform.limits import PlanLimits
+from connector.platform.observability import AUDIT_DROPPED
 
 
 async def main() -> None:

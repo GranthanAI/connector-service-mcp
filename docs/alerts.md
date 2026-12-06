@@ -24,5 +24,5 @@ promtool is installed, and says so when it is not). Each alert: what it means, a
 The last two need a probe exporter (blackbox exporter or the platform's own health checks); there is no metric for "the
 probe failed". Label the probe jobs `connector-api-readyz` and `connector-worker-readyz`.
 
-Metrics are defined in `src/connector/observability.py`. New in Phase 9-10: `connector_stuck_actions_total{outcome}`,
+Metrics are defined in `src/connector/platform/observability.py`. New in Phase 9-10: `connector_stuck_actions_total{outcome}`,
 `connector_dlq_messages_total{topic}`, `connector_consumer_errors_total{topic,error}`, and `consumer_lag{topic,partition,group}`.

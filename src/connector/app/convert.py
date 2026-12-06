@@ -1,8 +1,8 @@
 """Record -> domain conversions shared by the use cases."""
 
-from connector.app.records import ConnectionRecord
 from connector.domain.connection import Connection
-from connector.domain.ids import ConnectionId, UserId
+from connector.platform.ids import ConnectionId, UserId
+from connector.platform.records import ConnectionRecord
 
 
 def domain_connection(rec: ConnectionRecord) -> Connection:

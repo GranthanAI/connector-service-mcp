@@ -16,21 +16,21 @@ import sqlalchemy as sa
 import structlog
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.crypto.aesgcm_cipher import AesGcmCipher
-from connector.adapters.db import tables
-from connector.adapters.db.uow import SqlUnitOfWork
-from connector.adapters.valkey.client import make_client
-from connector.adapters.valkey.keys import KeyBuilder
-from connector.adapters.valkey.oauth_state import ValkeyOAuthStateStore
-from connector.adapters.valkey.rate_limit import ValkeyRateLimiter, default_buckets
-from connector.adapters.valkey.tool_cache import ValkeyToolCache
 from connector.api.app_factory import create_app
-from connector.app.aad import aad_credentials
-from connector.app.records import ConnectionRecord
 from connector.domain.connection import ConnStatus
-from connector.domain.limits import PlanLimits
 from connector.jobs.handlers import load_all
 from connector.jobs.runner import JobRunner
+from connector.platform.aad import aad_credentials
+from connector.platform.crypto.aesgcm_cipher import AesGcmCipher
+from connector.platform.db import tables
+from connector.platform.db.uow import SqlUnitOfWork
+from connector.platform.limits import PlanLimits
+from connector.platform.records import ConnectionRecord
+from connector.platform.valkey.client import make_client
+from connector.platform.valkey.keys import KeyBuilder
+from connector.platform.valkey.oauth_state import ValkeyOAuthStateStore
+from connector.platform.valkey.rate_limit import ValkeyRateLimiter, default_buckets
+from connector.platform.valkey.tool_cache import ValkeyToolCache
 from tests.fakes.fake_oauth_server import FakeOAuthServer
 from tests.fakes.ports import FakeEntitlements, FakeLimitsCache, FakeOAuthStateStore
 from tests.support import infra
@@ -182,7 +182,7 @@ async def test_the_full_happy_path(env: Env) -> None:
     )  # GitHub OAuth-app tokens do not expire
     token = [t for t in env.server.tokens][0]
     assert token.encode() not in bytes(cred.access_token)  # stored encrypted
-    from connector.app.records import Sealed
+    from connector.platform.records import Sealed
 
     assert (
         CIPHER.decrypt(

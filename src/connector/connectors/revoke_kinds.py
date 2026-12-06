@@ -12,13 +12,13 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from connector.adapters.oauth.responses import raise_unavailable_or_limited
-from connector.app.records import AuthServerMeta, OAuthClient
 from connector.domain.catalog import AppSpec
-from connector.domain.errors import AppMisconfigured, AppUnavailable
 from connector.domain.tokens import TokenSet
+from connector.platform.errors import AppMisconfigured, AppUnavailable
+from connector.platform.records import AuthServerMeta, OAuthClient
 
 if TYPE_CHECKING:
-    from connector.adapters.http.outbound import OutboundHttp
+    from connector.platform.http.outbound import OutboundHttp
 
 
 class GrantDelete:

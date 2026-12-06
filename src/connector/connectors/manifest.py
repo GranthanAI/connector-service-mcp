@@ -1,6 +1,6 @@
 """Reads connectors/<id>/ folders: connector.yaml, tools.md, and the catalogue version (a hash of the folders).
 
-No schema and no adapters here, so settings.py can use it for the production guard without importing the world.
+No schema and no adapters here, so platform/settings.py can use it for the production guard without importing the world.
 
 tools.md format (one section per tool; text for the model and the UI lives here, not in connector.yaml):
 

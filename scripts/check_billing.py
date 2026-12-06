@@ -10,9 +10,9 @@ import asyncio
 import sys
 import uuid
 
-from connector.adapters.billing.grpc_client import BillingGrpcClient
-from connector.domain.errors import BillingUnavailable
-from connector.settings import get_settings
+from connector.platform.billing.grpc_client import BillingGrpcClient
+from connector.platform.errors import BillingUnavailable
+from connector.platform.settings import get_settings
 
 
 async def main(target: str) -> int:

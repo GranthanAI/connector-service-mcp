@@ -11,12 +11,12 @@ import sqlalchemy as sa
 import structlog
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.crypto.aesgcm_cipher import AesGcmCipher
-from connector.adapters.db import tables
-from connector.adapters.db.uow import SqlUnitOfWork
 from connector.api.app_factory import create_app
 from connector.jobs.handlers import load_all
 from connector.jobs.runner import JobRunner, backoff_seconds
+from connector.platform.crypto.aesgcm_cipher import AesGcmCipher
+from connector.platform.db import tables
+from connector.platform.db.uow import SqlUnitOfWork
 from tests.fakes.fake_oauth_server import FakeOAuthServer
 from tests.support.clock import FrozenClock
 from tests.support.containers import GATEWAY_SECRET, make_container
@@ -73,7 +73,7 @@ async def env(app_engine: AsyncEngine) -> AsyncIterator[Env]:
     e.server = FakeOAuthServer()
     base = await e.server.start()
     e.engine, e.clock = app_engine, FrozenClock(NOW)
-    from connector.adapters.valkey.client import make_client  # noqa: F401  (state store below is in-memory)
+    from connector.platform.valkey.client import make_client  # noqa: F401  (state store below is in-memory)
     from tests.fakes.ports import FakeOAuthStateStore, FakeRateLimiter
 
     container = make_container(

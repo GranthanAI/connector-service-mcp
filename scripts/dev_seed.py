@@ -15,12 +15,12 @@ import sys
 import uuid
 from datetime import timedelta
 
-from connector.app.aad import aad_credentials
-from connector.app.records import ConnectionRecord, CredentialRecord, ToolCallRecord
 from connector.domain.catalog import revokes_at_app
 from connector.domain.connection import ConnStatus
-from connector.settings import get_settings
-from connector.wiring import build_container
+from connector.platform.aad import aad_credentials
+from connector.platform.records import ConnectionRecord, CredentialRecord, ToolCallRecord
+from connector.platform.settings import get_settings
+from connector.platform.wiring import build_container
 
 
 async def seed(user: uuid.UUID, app_id: str, audit_rows: int, allow_revoke_call: bool) -> int:

@@ -8,7 +8,7 @@ Messages from `validate_args` never contain values from the arguments, so they a
 import copy
 from typing import Any
 
-from connector.domain.errors import ToolSchemaTooLarge
+from connector.platform.errors import ToolSchemaTooLarge
 
 MAX_DEPTH = 8
 MAX_PROPERTIES = 50

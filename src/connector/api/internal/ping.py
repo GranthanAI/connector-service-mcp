@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Response
 
 from connector.api.deps import require_caller
 from connector.api.internal.models import PingOut
-from connector.app.context import RequestContext
+from connector.platform.context import RequestContext
 
 router = APIRouter(tags=["internal"])
 

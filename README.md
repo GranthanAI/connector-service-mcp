@@ -74,7 +74,7 @@ Tests use the shared dev services with throwaway names (never Testcontainers) an
 ```
 api  ->  app (use cases + ports)  ->  domain (standard library only)
 jobs ->  app
-adapters implement the ports; wiring.py is the only place that knows which adapter fills which port
+adapters implement the ports; platform/wiring.py is the only place that knows which adapter fills which port
 ```
 
 | Layer | May import | Must not import |

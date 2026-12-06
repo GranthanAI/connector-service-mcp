@@ -7,8 +7,8 @@ import httpx2
 from mcp import MCPError
 
 from connector.adapters.mcp.session_factory import HttpOutcome
-from connector.app.records import RemoteResult, RemoteTool
-from connector.domain.errors import (
+from connector.domain.results import ContentPart, PartKind
+from connector.platform.errors import (
     AppAuthError,
     AppRateLimited,
     AppUnavailable,
@@ -17,7 +17,7 @@ from connector.domain.errors import (
     ToolFailed,
     ToolNotAllowed,
 )
-from connector.domain.results import ContentPart, PartKind
+from connector.platform.records import RemoteResult, RemoteTool
 
 MAX_ERROR_CHARS = 300
 

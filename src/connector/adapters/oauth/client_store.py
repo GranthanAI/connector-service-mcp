@@ -4,10 +4,10 @@ The two env var names come from connector.yaml (`auth.client_id_env`, `auth.clie
 client configured is reported `enabled: false` and connecting is refused with AppNotSupported.
 """
 
-from connector.app.records import OAuthClient
 from connector.domain.catalog import AppSpec
-from connector.domain.errors import AppNotSupported
-from connector.settings import Settings
+from connector.platform.errors import AppNotSupported
+from connector.platform.records import OAuthClient
+from connector.platform.settings import Settings
 
 
 class EnvClientResolver:

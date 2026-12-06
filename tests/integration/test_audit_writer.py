@@ -8,11 +8,11 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from connector.adapters.audit.batch_writer import AuditBatchWriter
-from connector.adapters.db import tables
-from connector.adapters.db.uow import SqlUnitOfWork
-from connector.app.records import ConnectionRecord, ToolCallRecord
 from connector.domain.connection import ConnStatus
-from connector.observability import AUDIT_DROPPED
+from connector.platform.db import tables
+from connector.platform.db.uow import SqlUnitOfWork
+from connector.platform.observability import AUDIT_DROPPED
+from connector.platform.records import ConnectionRecord, ToolCallRecord
 
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 

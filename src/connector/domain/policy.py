@@ -3,7 +3,7 @@
 from enum import StrEnum
 
 from connector.domain.catalog import Risk, ToolSpec
-from connector.domain.limits import UNLIMITED, PlanLimits, can_write
+from connector.platform.limits import UNLIMITED, PlanLimits, can_write
 
 
 class Decision(StrEnum):

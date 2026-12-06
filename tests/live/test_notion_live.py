@@ -21,8 +21,8 @@ import uuid
 import httpx
 import pytest
 
-from connector.settings import get_settings
-from connector.wiring import build_container
+from connector.platform.settings import get_settings
+from connector.platform.wiring import build_container
 
 pytestmark = pytest.mark.live
 BASE = "http://127.0.0.1:8011/connectors/v1"

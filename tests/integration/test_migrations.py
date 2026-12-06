@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from connector.adapters.db import tables
+from connector.platform.db import tables
 from tests.support import infra
 
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)

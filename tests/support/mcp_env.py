@@ -10,26 +10,26 @@ from uuid import UUID, uuid4
 import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.db.uow import SqlUnitOfWork
-from connector.adapters.valkey.client import make_client
-from connector.adapters.valkey.keys import KeyBuilder
-from connector.adapters.valkey.locks import ValkeyLock
-from connector.adapters.valkey.rate_limit import (
+from connector.api.app_factory import create_app
+from connector.domain.catalog import AppSpec, Catalog, Risk, ToolSpec
+from connector.domain.connection import ConnStatus
+from connector.domain.tokens import TokenSet
+from connector.platform.aad import aad_credentials
+from connector.platform.db.uow import SqlUnitOfWork
+from connector.platform.limits import PlanLimits
+from connector.platform.ports import AuditSink
+from connector.platform.records import ConnectionRecord, CredentialRecord
+from connector.platform.valkey.client import make_client
+from connector.platform.valkey.keys import KeyBuilder
+from connector.platform.valkey.locks import ValkeyLock
+from connector.platform.valkey.rate_limit import (
     ValkeyConcurrencyLimiter,
     ValkeyRateLimiter,
     default_buckets,
 )
-from connector.adapters.valkey.tool_cache import ValkeyToolCache
-from connector.adapters.valkey.write_counter import ValkeyWriteCounterStore
-from connector.api.app_factory import create_app
-from connector.app.aad import aad_credentials
-from connector.app.ports import AuditSink
-from connector.app.records import ConnectionRecord, CredentialRecord
-from connector.domain.catalog import AppSpec, Catalog, Risk, ToolSpec
-from connector.domain.connection import ConnStatus
-from connector.domain.limits import PlanLimits
-from connector.domain.tokens import TokenSet
-from connector.wiring import Container
+from connector.platform.valkey.tool_cache import ValkeyToolCache
+from connector.platform.valkey.write_counter import ValkeyWriteCounterStore
+from connector.platform.wiring import Container
 from tests.fakes.fake_mcp_server import FakeMcpServer
 from tests.fakes.ports import (
     FakeAuditSink,

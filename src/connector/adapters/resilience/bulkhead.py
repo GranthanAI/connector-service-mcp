@@ -5,8 +5,8 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from connector.domain.errors import RateLimited
-from connector.observability import BULKHEAD_REJECTED
+from connector.platform.errors import RateLimited
+from connector.platform.observability import BULKHEAD_REJECTED
 
 
 class Bulkhead:

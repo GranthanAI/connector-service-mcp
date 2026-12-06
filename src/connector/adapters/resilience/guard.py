@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable
 
 from connector.adapters.resilience.breaker import CircuitBreaker
 from connector.adapters.resilience.bulkhead import Bulkhead
-from connector.app.ports import Clock
+from connector.platform.ports import Clock
 
 
 class ResilienceGuard:

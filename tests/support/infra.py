@@ -18,7 +18,7 @@ import redis.asyncio as redis_asyncio
 from alembic import command
 from alembic.config import Config
 
-from connector.settings import DEV_DATABASE_URL
+from connector.platform.settings import DEV_DATABASE_URL
 
 ROOT = Path(__file__).resolve().parents[2]
 ROLES_SQL = ROOT / "deploy" / "sql" / "roles.sql"

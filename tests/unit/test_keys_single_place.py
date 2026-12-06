@@ -1,10 +1,10 @@
-"""Every Valkey key is built in adapters/valkey/keys.py; a grep finds the namespace string nowhere else."""
+"""Every Valkey key is built in platform/valkey/keys.py; a grep finds the namespace string nowhere else."""
 
 import re
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[2] / "src"
-KEYS = SRC / "connector" / "adapters" / "valkey" / "keys.py"
+KEYS = SRC / "connector" / "platform" / "valkey" / "keys.py"
 
 
 def test_the_key_namespace_appears_only_in_keys_py() -> None:

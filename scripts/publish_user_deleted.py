@@ -16,9 +16,9 @@ import sys
 import uuid
 from datetime import UTC, datetime
 
-from connector.adapters.kafka.producer import KafkaProducer
-from connector.adapters.kafka.topics import USER_DELETED
-from connector.settings import get_settings
+from connector.platform.kafka.producer import KafkaProducer
+from connector.platform.kafka.topics import USER_DELETED
+from connector.platform.settings import get_settings
 
 
 def user_deleted_event(user_id: uuid.UUID, event_id: uuid.UUID | None = None) -> dict[str, str]:

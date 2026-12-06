@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from connector.api.app_factory import create_app
 from connector.api.idempotency import IdempotentRoute
-from connector.domain.errors import ConnectorLimit
+from connector.platform.errors import ConnectorLimit
 from tests.fakes.ports import FakeState
 from tests.support.clock import FrozenClock
 from tests.support.containers import GATEWAY_SECRET, fake_container

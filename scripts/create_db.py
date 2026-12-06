@@ -9,7 +9,7 @@ import sys
 
 import asyncpg
 
-from connector.settings import get_settings
+from connector.platform.settings import get_settings
 
 
 def parse(url: str) -> dict:

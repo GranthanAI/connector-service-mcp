@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Response
 
 from connector.api.deps import ContainerDep, require_caller
 from connector.api.internal.models import SummaryConnection, UserSummaryOut
-from connector.app.context import RequestContext
+from connector.platform.context import RequestContext
 
 router = APIRouter(tags=["internal"])
 AdminCaller = Annotated[RequestContext, Depends(require_caller("admin"))]

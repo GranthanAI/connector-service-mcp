@@ -63,7 +63,7 @@ Ports and adapters (hexagonal), the same as billing-service:
         │ domain: pure rules        │  ← standard library only
         └───────────────────────────┘
         adapters implement ports (Postgres, Valkey, Kafka, MCP, OAuth, crypto, billing gRPC)
-        wiring.py is the only place that knows which adapter fills which port
+        platform/wiring.py is the only place that knows which adapter fills which port
 ```
 
 | Layer | May import | Must not import |
@@ -73,7 +73,7 @@ Ports and adapters (hexagonal), the same as billing-service:
 | `adapters` | `domain`, `app` (ports, records), third-party libraries | `api`, `jobs` |
 | `api` | `app`, `domain`, `wiring` | `adapters` directly (only through `wiring`) |
 | `jobs` | `app`, `domain`, `wiring` | `api` |
-| `gen` (protobuf) | — | used only by `adapters/billing` |
+| `gen` (protobuf) | — | used only by `platform/billing` |
 
 `pyproject.toml`:
 
@@ -139,7 +139,7 @@ connector-service/
 │   └── notion/
 ├── contracts/
 │   ├── internal-api.openapi.json  # generated from api/internal; llm-service tests against it
-│   └── events.schema.json         # generated from adapters/kafka/schemas.py
+│   └── events.schema.json         # generated from platform/kafka/schemas.py
 ├── deploy/
 │   ├── sql/roles.sql              # connector_db, connector_migrator, connector_app
 │   └── compose.snippet.yml        # services for granthan-platform
@@ -164,12 +164,12 @@ connector-service/
 │   └── dev_connect.py             # prints an authorize URL for a local user (manual testing)
 ├── src/connector/
 │   ├── __init__.py
-│   ├── settings.py                # pydantic-settings + production guard
-│   ├── wiring.py                  # composition root: builds adapters, injects into use cases
+│   ├── platform/settings.py                # pydantic-settings + production guard
+│   ├── platform/wiring.py                  # composition root: builds adapters, injects into use cases
 │   ├── main_api.py                # uvicorn entry: FastAPI app
 │   ├── main_worker.py             # outbox relay, consumers, job scheduler, audit writer
-│   ├── observability.py           # structlog, Prometheus, OpenTelemetry, Sentry setup
-│   ├── redaction.py               # log processors that strip secrets
+│   ├── platform/observability.py           # structlog, Prometheus, OpenTelemetry, Sentry setup
+│   ├── platform/redaction.py               # log processors that strip secrets
 │   │
 │   ├── domain/                    # pure rules, standard library only
 │   │   ├── __init__.py
@@ -341,9 +341,9 @@ connector-service/
 **Rules for the layout**
 
 - One use case per class with one public `async def __call__` or `execute`. Use cases receive ports in `__init__` and nothing global.
-- `records.py` DTOs are frozen dataclasses. Pydantic lives only in `api/*/models.py`, `adapters/kafka/schemas.py` and `settings.py`.
-- Every Valkey key is built in `adapters/valkey/keys.py`; every error code is defined in `domain/errors.py`; every metric is defined in `observability.py`. A grep finds each one in a single place.
-- `wiring.py` builds a `Container` dataclass once per process. Tests build one with fakes.
+- `records.py` DTOs are frozen dataclasses. Pydantic lives only in `api/*/models.py`, `platform/kafka/schemas.py` and `platform/settings.py`.
+- Every Valkey key is built in `platform/valkey/keys.py`; every error code is defined in `platform/errors.py`; every metric is defined in `platform/observability.py`. A grep finds each one in a single place.
+- `platform/wiring.py` builds a `Container` dataclass once per process. Tests build one with fakes.
 
 ---
 
@@ -484,7 +484,7 @@ PENDING ──approve──► APPROVED ──run ok──► DONE
 
 For a write tool the catalogue may set `forced_args` (merged into the frozen args when the action is created, so the user approves exactly what runs) and the app may set `mcp_write_headers` (sent only for the one approved call; `{tool}` is that write tool). Approval takes a slot of the IST day's write count (`conn:writes:{user}:{yyyymmdd}`, INCR with a database fallback and a seed from the database when the key is missing). A write whose request was sent and whose answer was lost ends `failed` with `OUTCOME_UNKNOWN` and counts as a write; it is never retried.
 
-### 4.8 Errors (`domain/errors.py`)
+### 4.8 Errors (`platform/errors.py`)
 
 ```python
 class ConnectorError(Exception):
@@ -631,7 +631,7 @@ A unit test checks that every subclass has a unique `code` and that the HLD's er
 
 ## 5. Application layer: ports and use cases
 
-### 5.1 Ports (`app/ports.py`)
+### 5.1 Ports (`platform/ports.py`)
 
 ```python
 class Clock(Protocol):
@@ -756,7 +756,7 @@ class Metrics(Protocol):  # thin wrapper so app/ stays pure
     def refresh(self, app: str, result: str) -> None: ...
 ```
 
-### 5.2 Records (`app/records.py`)
+### 5.2 Records (`platform/records.py`)
 
 Frozen dataclasses: `ConnectionRecord`, `CredentialRecord` (sealed blobs, not plaintext), `OAuthClient`, `AuthServerMeta`, `OAuthStatePayload(user_id, app_id, verifier, return_to, connection_id | None, created_at)`, `RemoteTool(name, description, input_schema)`, `RemoteResult(parts, is_error)`, `ExposedTool`, `ToolCallRecord`, `ActionRecord`, `AccountLabel(label, ref)`.
 
@@ -859,7 +859,7 @@ After a plan change (for example Free to Pro), write tools appear in or disappea
 - `PurgeUser(user_id, event_id)`: look at `processed_events` for `event_id` (read only). Write the `deleted_users` tombstone first and refresh its cache. Then, one unit of work per connection, `Disconnect` logic for every live connection (actor `system`, reason `purge`, event kind `purged`, account label, reference and scopes stripped), then strip labels from the user's other connections and `connection_events`, delete their `idempotency_keys`, set `tool_calls.user_id = NULL` in batches of 1,000 rows (`connector_null_tool_call_user`), delete `pending_actions` (Phase 9), and in the last unit of work set `purged_at` and write `processed_events`, so a redelivery after a crash repeats only what is left. Then `bump_user_generation`. `purge_sweep` runs it again with the event id `sweep:<date>:<user_id>` for any tombstoned user that still has a live connection, credentials, audit rows with their id, or no `purged_at`.
 - **Tombstones** (`deleted_users`, never deleted): connect start, reconnect, the OAuth callback, `tools/list` (returns `[]`) and `tools/call` refuse a tombstoned user with `USER_DELETED` (403); `GET /apps` and `GET /connections` show nothing connected. The answer is cached in Valkey (`conn:deleted:{user_id}`, 1 h for deleted, 60 s for not deleted); with Valkey down the table is read.
 
-#### `PlanGate` (`app/plan_gate.py`)
+#### `PlanGate` (`platform/plan_gate.py`)
 
 - `limits_for(user_id)`: Valkey cache `conn:limits:{user_id}` for 60 s → else billing `GetEntitlements` (1 s timeout, one retry) → cache it.
 - Billing down: use the last known value if it's under 24 h old (`conn:limits:last:{user_id}`). If there's none: connecting refuses, listing uses `connectors=-1, writes=0`, and calls on existing connections are allowed but writes are refused.
@@ -880,14 +880,14 @@ Each app is a folder `connectors/<id>/` with `connector.yaml` (sign-in `auth`, `
 6. `catalog_version` is a hash (sha256, 16 hex characters) of every loaded `connector.yaml` and `tools.md` (line endings normalised). It is exposed where the old hand-written version was (`GET /apps`, `/internal/v1/tools/list`, `connections.catalog_version`) and invalidates the remote-tools cache keys automatically.
 7. The catalogue is loaded once per process. Changing it means a restart.
 
-### 6.2 Crypto (`adapters/crypto/`)
+### 6.2 Crypto (`platform/crypto/`)
 
 - `keyring.py`: `CONNECTOR_ENCRYPTION_KEYS="k2:<b64 32 bytes>,k1:<b64>"`; the first key is current; key ids match `^[a-z0-9]{1,8}$`; duplicate ids or wrong lengths fail at start.
 - `aesgcm_cipher.py`: `cryptography.hazmat.primitives.ciphers.aead.AESGCM`; blob = `nonce(12) || ciphertext+tag`; stored as `bytea` with `key_id` in its own column.
 - AAD strings (constant, in `app/`): `credentials:{conn_id}:{user_id}:{field}`, `oauth_client:{app_id}`, `action_args:{action_id}:{user_id}`, `action_result:{action_id}:{user_id}`.
 - Later `kms_envelope_cipher.py`: a per-row data key encrypted by AWS KMS. Same port, so no change to use cases.
 
-### 6.3 Outbound HTTP (`adapters/http/outbound.py`)
+### 6.3 Outbound HTTP (`platform/http/outbound.py`)
 
 ```python
 class OutboundHttp:
@@ -938,14 +938,14 @@ The SDK's function name changes between versions (`streamablehttp_client` / `str
 - `RemoteMcpAdapter.list_tools`: `session.list_tools()`, following `nextCursor` up to 5 pages, mapped to `RemoteTool`.
 - `RemoteMcpAdapter.call_tool`: `session.call_tool(name, arguments)` under `asyncio.timeout(timeout_s)`; maps `content` (TextContent, ResourceLink, EmbeddedResource with text, ImageContent) and `isError` to `RemoteResult`. Uses `structuredContent`, serialised as compact JSON, only when there are no text parts.
 - Error mapping: an HTTP 401 from the transport → `AppAuthError`; 429 → `AppRateLimited(retry_after from header)`; 5xx, connection refused, TLS errors → `AppUnavailable`; `TimeoutError` → `CallTimeout`.
-- `PooledSessionFactory` (phase 10): `dict[(conn_id, token_hash)] → (session, last_used)`, max 200 sessions per replica (LRU), idle close at 5 minutes, dropped on any transport error or token change. Swapped in by `wiring.py` when `MCP_SESSION_POOL=true`.
+- `PooledSessionFactory` (phase 10): `dict[(conn_id, token_hash)] → (session, last_used)`, max 200 sessions per replica (LRU), idle close at 5 minutes, dropped on any transport error or token change. Swapped in by `platform/wiring.py` when `MCP_SESSION_POOL=true`.
 
 ### 6.6 Resilience (`adapters/resilience/`)
 
 - `CircuitBreaker(app_id)`: rolling window of the last 20 calls. It opens when at least 10 calls have happened and ≥ 50% failed, or after 5 failures in a row. It stays open for 30 s (then `AppUnavailable` is raised at once, without calling the app), then half-open lets 1 probe call through. State is per process; metric `connector_breaker_state{app}`.
 - `Bulkhead(app_id)`: `asyncio.Semaphore(APP_MAX_CONCURRENCY=50)` per replica. If no slot is free within 2 s → `AppUnavailable("busy")`.
 
-### 6.7 Billing (`adapters/billing/grpc_client.py`)
+### 6.7 Billing (`platform/billing/grpc_client.py`)
 
 `grpc.aio` channel created once, metadata `authorization: Bearer CONN_BILLING_TOKEN` and `x-correlation-id`, deadline 1 s, one retry on `UNAVAILABLE`. Maps `Entitlements.limits["connectors"]` and `["connector_writes_per_day"]`; a missing key means billing's `plans.yaml` is older, so it is treated as Free (1 and 0) and a warning is logged.
 
@@ -955,7 +955,7 @@ The SDK's function name changes between versions (`streamablehttp_client` / `str
 - A background task flushes every 1 s or every 100 rows with one multi-row `INSERT` into `tool_calls` (partition chosen by Postgres), plus one `UPDATE connections SET last_used_at` per distinct connection.
 - Flushes on shutdown (lifespan) with a 5 s limit.
 
-### 6.9 Kafka (`adapters/kafka/`)
+### 6.9 Kafka (`platform/kafka/`)
 
 Copied from billing: `producer.py` (idempotent producer, `acks=all`), `outbox_relay.py` (polls `outbox` with `FOR UPDATE SKIP LOCKED`, batch 200, marks sent), `consumer.py` (decode → inbox check → handler in UoW → commit offset; after 5 failures → `connector.dlq`), `schemas.py`.
 
@@ -1187,7 +1187,7 @@ CREATE INDEX pending_actions_writes_today ON pending_actions (user_id, decided_a
 
 ## 9. Valkey keys and scripts
 
-All keys start with `conn:` and are built in `adapters/valkey/keys.py`.
+All keys start with `conn:` and are built in `platform/valkey/keys.py`.
 
 | Key | Type | TTL | Purpose |
 | --- | --- | --- | --- |
@@ -1331,7 +1331,7 @@ Liveness `/healthz`, readiness `/readyz` (Postgres, Valkey; Kafka only for the w
 | Area | Implementation |
 | --- | --- |
 | Secrets in memory | `TokenSet.__repr__` is masked; decrypted tokens are held only in local variables of the adapter call; no caching of plaintext tokens across requests |
-| Logs | `redaction.py` processor drops keys matching `token|secret|code|authorization|cookie|password|args|content` and masks bearer strings with a regex; a test runs a full connect and call while capturing logs, then searches them for the fake tokens |
+| Logs | `platform/redaction.py` processor drops keys matching `token|secret|code|authorization|cookie|password|args|content` and masks bearer strings with a regex; a test runs a full connect and call while capturing logs, then searches them for the fake tokens |
 | Headers | Internal and public routes: `Cache-Control: no-store`; callback adds `Referrer-Policy: no-referrer` |
 | Gateway secret | Constant-time compare (`hmac.compare_digest`); multiple values for rotation; refuses to start without it in production |
 | Service tokens | One per caller; ≥ 32 bytes; production guard refuses dev values |
@@ -1348,7 +1348,7 @@ Liveness `/healthz`, readiness `/readyz` (Postgres, Valkey; Kafka only for the w
 
 **Logs** (structlog JSON): `event`, `correlation_id`, `trace_id`, `user_id`, `app_id`, `tool`, `connection_id`, `status`, `duration_ms`. Never args, content or tokens.
 
-**Metrics** (Prometheus, all defined in `observability.py`):
+**Metrics** (Prometheus, all defined in `platform/observability.py`):
 
 | Name | Type | Labels |
 | --- | --- | --- |
@@ -1373,7 +1373,7 @@ Liveness `/healthz`, readiness `/readyz` (Postgres, Valkey; Kafka only for the w
 
 ## 16. Settings
 
-`settings.py` (pydantic-settings, prefix-free, as in other services) with `validate_production()` that collects every problem and refuses to start.
+`platform/settings.py` (pydantic-settings, prefix-free, as in other services) with `validate_production()` that collects every problem and refuses to start.
 
 | Setting | Dev default | Production rule |
 | --- | --- | --- |

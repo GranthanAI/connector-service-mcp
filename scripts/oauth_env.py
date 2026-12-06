@@ -120,9 +120,9 @@ def notion_warning(plan: EnvPlan, registered: list[str] | None) -> str:
 async def registered_notion_uris() -> list[str] | None:
     """The current Notion client's redirect URIs from the database, or None when it cannot be read."""
     try:
-        from connector.adapters.db.engine import make_engine
-        from connector.adapters.db.uow import SqlUnitOfWork
-        from connector.settings import get_settings
+        from connector.platform.db.engine import make_engine
+        from connector.platform.db.uow import SqlUnitOfWork
+        from connector.platform.settings import get_settings
 
         engine = make_engine(get_settings())
         try:

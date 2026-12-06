@@ -22,9 +22,9 @@ import httpx2
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
-from connector.adapters.http.outbound import USER_AGENT, OutboundHttp
 from connector.domain.catalog import AppSpec, mcp_request_headers
-from connector.domain.errors import AppMisconfigured
+from connector.platform.errors import AppMisconfigured
+from connector.platform.http.outbound import USER_AGENT, OutboundHttp
 
 
 @dataclass
