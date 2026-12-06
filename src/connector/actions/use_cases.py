@@ -20,15 +20,15 @@ from uuid import UUID
 
 import structlog
 
-from connector.app.deleted_users import DeletedUsers
-from connector.connectors.domain import AppSpec, Catalog, Risk, ToolSpec
-from connector.domain.actions import (
+from connector.actions.domain import (
     ACTION_TTL,
     ActionEvent,
     ActionStatus,
     PendingAction,
     render_summary,
 )
+from connector.app.deleted_users import DeletedUsers
+from connector.connectors.domain import AppSpec, Catalog, Risk, ToolSpec
 from connector.domain.connection import ConnStatus
 from connector.oauth.domain.oauth import host_allowed
 from connector.platform import events

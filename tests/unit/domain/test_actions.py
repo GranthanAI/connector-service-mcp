@@ -4,7 +4,7 @@ from uuid import UUID
 
 import pytest
 
-from connector.domain.actions import (
+from connector.actions.domain import (
     ActionEvent,
     ActionStatus,
     PendingAction,

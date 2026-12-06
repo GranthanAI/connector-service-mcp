@@ -9,10 +9,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response
 
+from connector.actions.use_cases import ActionView
 from connector.api.deps import ContainerDep, UserContext
 from connector.api.idempotency import IdempotentRoute
 from connector.api.public.models import ActionOut
-from connector.app.actions import ActionView
 
 router = APIRouter(tags=["actions"], route_class=IdempotentRoute)
 

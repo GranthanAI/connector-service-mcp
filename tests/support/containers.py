@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-from connector.app.actions import (
+from connector.actions.use_cases import (
     ActionViews,
     ApproveAction,
     CreatePendingAction,

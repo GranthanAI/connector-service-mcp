@@ -19,7 +19,7 @@ from uuid import UUID
 
 import structlog
 
-from connector.app.actions import CallToolConfirm, CreatePendingAction, WriteCounter
+from connector.actions.use_cases import CallToolConfirm, CreatePendingAction, WriteCounter
 from connector.app.convert import domain_connection
 from connector.app.deleted_users import DeletedUsers
 from connector.connectors.domain import AppSpec, Catalog, Risk

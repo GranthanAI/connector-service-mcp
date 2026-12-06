@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
 
+from connector.actions.use_cases import CallToolConfirm as ConfirmationRequired
 from connector.api.deps import ContainerDep, require_caller
 from connector.api.internal.models import (
     CallToolConfirm,
@@ -14,7 +15,6 @@ from connector.api.internal.models import (
     ListToolsOut,
     ToolOut,
 )
-from connector.app.actions import CallToolConfirm as ConfirmationRequired
 from connector.platform.context import RequestContext
 from connector.platform.errors import RateLimited
 from connector.tools.use_cases import CallToolCommand

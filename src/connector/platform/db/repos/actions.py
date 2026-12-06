@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from connector.domain.actions import ActionStatus
+from connector.actions.domain import ActionStatus
 from connector.platform.db.tables import pending_actions
 from connector.platform.errors import ActionAlreadyPending
 from connector.platform.records import ActionRecord, Sealed

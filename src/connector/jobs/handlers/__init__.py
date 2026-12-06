@@ -7,7 +7,7 @@ completion commit together. It raises to ask for a retry (backoff in jobs/runner
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from connector.app.actions import ExpireActions, StuckActions
+from connector.actions.use_cases import ExpireActions, StuckActions
 from connector.app.purge import PurgeUser
 from connector.connectors.domain import Catalog
 from connector.oauth.use_cases.token_service import TokenService

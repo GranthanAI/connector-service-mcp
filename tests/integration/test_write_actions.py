@@ -9,8 +9,8 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.app.actions import ExpireActions
-from connector.domain.actions import ActionStatus
+from connector.actions.domain import ActionStatus
+from connector.actions.use_cases import ExpireActions
 from connector.platform.aad import aad_action_args
 from connector.platform.context import RequestContext
 from connector.platform.db import tables

@@ -6,7 +6,8 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from connector.app.actions import (
+from connector.actions.domain import ActionStatus
+from connector.actions.use_cases import (
     ActionViews,
     CreatePendingAction,
     DenyAction,
@@ -16,7 +17,6 @@ from connector.app.actions import (
     _first_url,
 )
 from connector.connectors.loader import load_catalog
-from connector.domain.actions import ActionStatus
 from connector.domain.connection import ConnStatus
 from connector.platform.aad import aad_action_args, aad_action_result
 from connector.platform.context import RequestContext

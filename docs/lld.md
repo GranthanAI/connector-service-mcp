@@ -471,7 +471,7 @@ class Decision(StrEnum): RUN = "run"; CONFIRM = "confirm"; REFUSE = "refuse"
 def decide_call(tool: ToolSpec, limits: PlanLimits, writes_today: int) -> tuple[Decision, str | None]
 ```
 
-### 4.7 Pending actions (`domain/actions.py`, phase 9)
+### 4.7 Pending actions (`actions/domain.py`, phase 9)
 
 ```
 PENDING ──approve──► APPROVED ──run ok──► DONE

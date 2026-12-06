@@ -366,7 +366,7 @@ async def _live(env: McpEnv, user, app: str):  # type: ignore[no-untyped-def]
 async def _put_action(
     engine: AsyncEngine, cipher, status: str, decided_days_ago: int | None, message: str
 ):  # type: ignore[no-untyped-def]
-    from connector.domain.actions import ActionStatus
+    from connector.actions.domain import ActionStatus
     from connector.platform.aad import aad_action_args, aad_action_result
     from connector.platform.records import ActionRecord
 

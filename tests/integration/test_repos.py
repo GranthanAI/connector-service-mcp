@@ -525,7 +525,7 @@ async def _action(
     expires: datetime | None = None, decided: datetime | None = None, error: str | None = None,
     key: str = "t1",
 ) -> ActionRecord:  # fmt: skip
-    from connector.domain.actions import ActionStatus
+    from connector.actions.domain import ActionStatus
 
     return ActionRecord(
         uuid4(), user, conn, "github__issue_write", Sealed(key, b"x" * 40), "Create issue 'a'",

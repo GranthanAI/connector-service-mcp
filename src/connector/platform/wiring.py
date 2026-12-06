@@ -8,7 +8,7 @@ the unit-of-work factory, producer, cipher and the job handlers. Tests build a C
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 
-from connector.app.actions import (
+from connector.actions.use_cases import (
     ActionViews,
     ApproveAction,
     CreatePendingAction,
