@@ -5,9 +5,6 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-from connector.adapters.mcp.remote_adapter import RemoteMcpAdapter
-from connector.adapters.mcp.session_factory import PerCallSessionFactory
-from connector.adapters.resilience.guard import ResilienceGuard
 from connector.app.actions import (
     ActionViews,
     ApproveAction,
@@ -22,7 +19,6 @@ from connector.app.actions import (
 from connector.app.connections import Disconnect, ListConnections
 from connector.app.deleted_users import DeletedUsers
 from connector.app.purge import PurgeUser
-from connector.app.tool_service import CallTool, ListUserTools, ToolFetcher
 from connector.connectors.domain import Catalog
 from connector.connectors.loader import load_catalog
 from connector.connectors.registry import build_registry
@@ -69,6 +65,10 @@ from connector.platform.settings import Settings
 from connector.platform.uuid7 import Uuid7Generator
 from connector.platform.valkey.keys import KeyBuilder
 from connector.platform.wiring import Container
+from connector.tools.adapters.mcp.remote_adapter import RemoteMcpAdapter
+from connector.tools.adapters.mcp.session_factory import PerCallSessionFactory
+from connector.tools.adapters.resilience.guard import ResilienceGuard
+from connector.tools.use_cases import CallTool, ListUserTools, ToolFetcher
 from tests.fakes.ports import (
     FakeAuditSink,
     FakeCipher,

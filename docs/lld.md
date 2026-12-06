@@ -812,7 +812,7 @@ async def get_fresh_token(self, conn: ConnectionRecord, *, force: bool = False) 
    - On `invalid_grant` / 400 / 401 from the token endpoint: UoW `update_status(NEEDS_REAUTH)` + `conn_events("refresh_failed")` + `outbox(connector.needs_reauth)`, commit, `bump_user_generation`, raise `NeedsReauth`.
    - On 5xx or timeout: raise `AppUnavailable`; the status stays the same.
 
-#### `ListUserTools` (`app/tool_service.py`)
+#### `ListUserTools` (`tools/use_cases.py`)
 
 ```python
 async def __call__(self, user_id: UUID) -> list[ExposedTool]
@@ -914,7 +914,7 @@ previous one (reusing an older one revokes the whole grant), which is why one re
 the new tokens are committed inside it; refresh tokens expire after 30 days without a successful refresh and 180 days
 after first authorization, so `proactive_refresh` also refreshes any active connection not refreshed for 21 days.
 
-### 6.5 MCP (`adapters/mcp/`)
+### 6.5 MCP (`tools/adapters/mcp/`)
 
 ```python
 class PerCallSessionFactory:  # implements McpSessionFactory
@@ -940,7 +940,7 @@ The SDK's function name changes between versions (`streamablehttp_client` / `str
 - Error mapping: an HTTP 401 from the transport → `AppAuthError`; 429 → `AppRateLimited(retry_after from header)`; 5xx, connection refused, TLS errors → `AppUnavailable`; `TimeoutError` → `CallTimeout`.
 - `PooledSessionFactory` (phase 10): `dict[(conn_id, token_hash)] → (session, last_used)`, max 200 sessions per replica (LRU), idle close at 5 minutes, dropped on any transport error or token change. Swapped in by `platform/wiring.py` when `MCP_SESSION_POOL=true`.
 
-### 6.6 Resilience (`adapters/resilience/`)
+### 6.6 Resilience (`tools/adapters/resilience/`)
 
 - `CircuitBreaker(app_id)`: rolling window of the last 20 calls. It opens when at least 10 calls have happened and ≥ 50% failed, or after 5 failures in a row. It stays open for 30 s (then `AppUnavailable` is raised at once, without calling the app), then half-open lets 1 probe call through. State is per process; metric `connector_breaker_state{app}`.
 - `Bulkhead(app_id)`: `asyncio.Semaphore(APP_MAX_CONCURRENCY=50)` per replica. If no slot is free within 2 s → `AppUnavailable("busy")`.
@@ -949,7 +949,7 @@ The SDK's function name changes between versions (`streamablehttp_client` / `str
 
 `grpc.aio` channel created once, metadata `authorization: Bearer CONN_BILLING_TOKEN` and `x-correlation-id`, deadline 1 s, one retry on `UNAVAILABLE`. Maps `Entitlements.limits["connectors"]` and `["connector_writes_per_day"]`; a missing key means billing's `plans.yaml` is older, so it is treated as Free (1 and 0) and a warning is logged.
 
-### 6.8 Audit writer (`adapters/audit/batch_writer.py`)
+### 6.8 Audit writer (`tools/adapters/audit/batch_writer.py`)
 
 - `asyncio.Queue(maxsize=10_000)`. `record()` uses `put_nowait`; when the queue is full the row is dropped and `connector_audit_dropped_total` goes up.
 - A background task flushes every 1 s or every 100 rows with one multi-row `INSERT` into `tool_calls` (partition chosen by Postgres), plus one `UPDATE connections SET last_used_at` per distinct connection.

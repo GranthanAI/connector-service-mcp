@@ -1,8 +1,8 @@
 import pytest
 
 from connector.connectors.domain import AppSpec, Catalog, Risk, ToolSpec
-from connector.domain.tool_names import NAME_RE, ToolNameError, expose_name
 from connector.platform.errors import AppNotSupported, CatalogError, ToolNotAllowed
+from connector.tools.domain.tool_names import NAME_RE, ToolNameError, expose_name
 
 
 def app(app_id: str, *remote: str, risk: Risk = Risk.READ) -> AppSpec:

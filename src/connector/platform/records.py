@@ -10,7 +10,7 @@ from uuid import UUID
 
 from connector.domain.actions import ActionStatus
 from connector.domain.connection import ConnStatus
-from connector.domain.results import ContentPart
+from connector.tools.domain.results import ContentPart
 
 
 @dataclass(frozen=True)

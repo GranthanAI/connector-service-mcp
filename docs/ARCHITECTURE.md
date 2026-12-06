@@ -11,7 +11,7 @@ design is `docs/lld.md`; this page is the map.
 | `src/connector/connectors/` | How a folder becomes an app: the loader (`loader.py`, `manifest.py`) and the four strategy registries (`auth_kinds.py`, `account_sources.py`, `revoke_kinds.py`, `adapters.py`), put together in `registry.py`. |
 | `src/connector/domain/` | Pure types and rules (catalogue, connection states, tokens, tool names, limits); standard library only. |
 | `src/connector/app/` | Use cases and the ports they need (`ports.py`); no HTTP, SQL or Valkey. |
-| `src/connector/adapters/` | Everything that touches the outside: `oauth/`, `mcp/`, `db/`, `valkey/`, `kafka/`, `billing/`, `http/`, `crypto/`, `audit/`, `resilience/`. |
+| `src/connector/platform/` | Everything that touches the outside (interim line, rewritten at the end of R4). |
 | `src/connector/api/` | FastAPI routes: `public/` (through the gateway, per user) and `internal/` (llm-service, bearer token). |
 | `src/connector/jobs/` | Worker jobs (revoke, proactive refresh, housekeeping). |
 | `src/connector/platform/wiring.py` | The one place that builds adapters and use cases; `platform/settings.py` is the configuration. |
@@ -26,8 +26,8 @@ adapters never import api or jobs; api reaches adapters only through `platform/w
 | Question | Answer |
 | --- | --- |
 | The app registry | `connectors/` (the data) and `src/connector/connectors/` (the code that reads it). |
-| The MCP client | `src/connector/adapters/mcp/` (`remote_adapter.py`, `session_factory.py`, `mapping.py`). |
-| Tool list and tool call | `src/connector/app/tool_service.py` (`ListUserTools`, `CallTool`), called from `src/connector/api/internal/tools.py`. |
+| The MCP client | `src/connector/tools/adapters/mcp/` (`remote_adapter.py`, `session_factory.py`, `mapping.py`). |
+| Tool list and tool call | `src/connector/tools/use_cases.py` (`ListUserTools`, `CallTool`), called from `src/connector/api/internal/tools.py`. |
 | Sign-in | `src/connector/oauth/adapters/` (discovery, registration, token client) and `src/connector/oauth/use_cases/connect.py` (`StartConnect`, `CompleteConnect`); the routes are `src/connector/api/public/connect.py` and `oauth_callback.py`. |
 | Refreshing tokens | `src/connector/oauth/use_cases/token_service.py`, with the job `src/connector/jobs/handlers/proactive_refresh.py`. |
 | Disconnect and revoke | `src/connector/app/connections.py`, then the job `src/connector/jobs/handlers/revoke.py` calls the connector's revoke strategy. |
@@ -56,10 +56,10 @@ browser -> the app's consent page -> GET /connectors/oauth/callback           ap
 
 ```
 llm-service -> POST /internal/v1/tools/call                        api/internal/tools.py
-   CallTool (app/tool_service.py):
+   CallTool (tools/use_cases.py):
      catalogue check (only tools listed in connector.yaml) -> plan gate -> rate limit -> argument check
      -> TokenService.get_fresh_token (refresh under a lock if needed)
-     -> adapter.call_tool (adapters/mcp: one MCP session per call, headers from connector.yaml)
+     -> adapter.call_tool (tools/adapters/mcp: one MCP session per call, headers from connector.yaml)
      -> result trimmed, audit row, event connector.tool.called
    write tool: stops here with confirmation_required and stores a pending action instead (next flow)
 tools/list is the same path with ListUserTools: tools the app offers AND connector.yaml lists, text from tools.md.

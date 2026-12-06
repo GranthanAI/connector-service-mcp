@@ -2,8 +2,8 @@ import copy
 
 import pytest
 
-from connector.domain.schemas import trim_schema, validate_args
 from connector.platform.errors import ToolSchemaTooLarge
+from connector.tools.domain.schemas import trim_schema, validate_args
 
 
 def test_trim_cuts_descriptions_and_drops_examples() -> None:

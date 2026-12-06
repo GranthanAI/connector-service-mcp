@@ -6,11 +6,11 @@ from hypothesis import strategies as st
 
 from connector.connectors.domain import AppSpec, Catalog, Risk, ToolSpec
 from connector.domain.connection import Connection, ConnEvent, ConnStatus
-from connector.domain.results import truncate_text
-from connector.domain.tool_names import NAME_RE, expose_name
 from connector.oauth.domain.oauth import host_allowed
 from connector.platform.errors import InvalidTransition
 from connector.platform.ids import ConnectionId, UserId
+from connector.tools.domain.results import truncate_text
+from connector.tools.domain.tool_names import NAME_RE, expose_name
 
 FAST = settings(max_examples=150, deadline=None)
 T0 = datetime(2026, 11, 30, tzinfo=UTC)

@@ -15,10 +15,10 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from tests.support import infra
 from tests.support.mcp_env import mcp_env
 
-from connector.adapters.audit.batch_writer import AuditBatchWriter
 from connector.platform.db.uow import SqlUnitOfWork
 from connector.platform.limits import PlanLimits
 from connector.platform.observability import AUDIT_DROPPED
+from connector.tools.adapters.audit.batch_writer import AuditBatchWriter
 
 
 async def main() -> None:

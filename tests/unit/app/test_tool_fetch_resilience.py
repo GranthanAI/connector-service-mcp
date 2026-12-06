@@ -4,8 +4,8 @@ import asyncio
 from types import SimpleNamespace
 from uuid import uuid4
 
-from connector.app import tool_service
-from connector.app.tool_service import ListUserTools, ToolFetcher
+from connector.tools import use_cases as tool_service
+from connector.tools.use_cases import ListUserTools, ToolFetcher
 
 
 class Cache:

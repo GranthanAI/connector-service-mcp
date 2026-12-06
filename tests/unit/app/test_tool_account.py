@@ -1,6 +1,6 @@
 """The connected account's name is added to each tool's description (so the model can build queries such as user:octocat)."""
 
-from connector.app.tool_service import _with_account
+from connector.tools.use_cases import _with_account
 
 
 def test_account_is_appended_after_the_description() -> None:

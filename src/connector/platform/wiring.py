@@ -21,7 +21,6 @@ from connector.app.actions import (
 from connector.app.connections import Disconnect, ListConnections
 from connector.app.deleted_users import DeletedUsers
 from connector.app.purge import PurgeUser
-from connector.app.tool_service import CallTool, ListUserTools, ToolFetcher
 from connector.connectors.domain import Catalog
 from connector.connectors.use_cases import ListApps
 from connector.jobs.handlers import JobDeps
@@ -51,6 +50,7 @@ from connector.platform.ports import (
     UnitOfWork,
 )
 from connector.platform.settings import Settings
+from connector.tools.use_cases import CallTool, ListUserTools, ToolFetcher
 
 Closer = Callable[[], Awaitable[None]]
 
@@ -128,8 +128,6 @@ def warn_about_old_settings(settings: Settings, catalog: Catalog) -> None:
 
 
 def build_container(settings: Settings) -> Container:
-    from connector.adapters.audit.batch_writer import AuditBatchWriter
-    from connector.adapters.resilience.guard import ResilienceGuard
     from connector.connectors.loader import load_catalog
     from connector.connectors.registry import build_adapters, build_registry
     from connector.oauth.adapters.account_info import AccountInfoRouter
@@ -160,6 +158,8 @@ def build_container(settings: Settings) -> Container:
     )
     from connector.platform.valkey.tool_cache import ValkeyToolCache
     from connector.platform.valkey.write_counter import ValkeyWriteCounterStore
+    from connector.tools.adapters.audit.batch_writer import AuditBatchWriter
+    from connector.tools.adapters.resilience.guard import ResilienceGuard
 
     catalog = load_catalog(
         settings.CONNECTORS_DIR, settings.disabled_apps

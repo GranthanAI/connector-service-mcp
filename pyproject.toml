@@ -129,7 +129,6 @@ forbidden_modules = [
   "connector.platform.aad",
   "connector.platform.plan_gate",
   "connector.app",
-  "connector.adapters",
   "fastapi",
   "pydantic",
   "pydantic_settings",
@@ -173,7 +172,6 @@ forbidden_modules = [
   "connector.platform.crypto",
   "connector.platform.http",
   "connector.platform.billing",
-  "connector.adapters",
   "fastapi",
   "sqlalchemy",
   "httpx",
@@ -195,7 +193,6 @@ source_modules = [
   "connector.platform.crypto",
   "connector.platform.http",
   "connector.platform.billing",
-  "connector.adapters",
 ]
 forbidden_modules = [
   "connector.api",
@@ -217,7 +214,6 @@ forbidden_modules = [
   "connector.platform.crypto",
   "connector.platform.http",
   "connector.platform.billing",
-  "connector.adapters",
 ]
 
 [[tool.importlinter.contracts]]
@@ -263,7 +259,6 @@ source_modules = [
   "connector.jobs",
   "connector.domain",
   "connector.app",
-  "connector.adapters",
 ]
 forbidden_modules = [
   "connector.gen",

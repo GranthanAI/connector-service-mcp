@@ -1,7 +1,7 @@
 """Tool adapters: `mcp.adapter` in connector.yaml. A new adapter is one class with a `build(outbound)` classmethod and
 the ConnectorAdapter methods (platform/ports.py), plus one line in DICT.
 
-remote_mcp                    a remote MCP server over HTTP (adapters/mcp/remote_adapter.py)
+remote_mcp                    a remote MCP server over HTTP (tools/adapters/mcp/remote_adapter.py)
 native:<module>:<Class>       an adapter of your own, imported by name: `native:my_pkg.my_module:MyAdapter`. The
                               class needs `build(outbound) -> adapter`. No registration is needed.
 """
@@ -9,7 +9,7 @@ native:<module>:<Class>       an adapter of your own, imported by name: `native:
 import importlib
 from typing import Any
 
-from connector.adapters.mcp.remote_adapter import RemoteMcpAdapter
+from connector.tools.adapters.mcp.remote_adapter import RemoteMcpAdapter
 
 DICT: dict[str, Any] = {"remote_mcp": RemoteMcpAdapter}
 NATIVE_PREFIX = "native:"

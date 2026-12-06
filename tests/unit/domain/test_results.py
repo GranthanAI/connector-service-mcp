@@ -1,4 +1,4 @@
-from connector.domain.results import ContentPart, PartKind, flatten_content, truncate_text
+from connector.tools.domain.results import ContentPart, PartKind, flatten_content, truncate_text
 
 
 def test_flatten_joins_text_with_blank_lines() -> None:

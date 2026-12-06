@@ -2,9 +2,9 @@
 
 from collections.abc import Awaitable, Callable
 
-from connector.adapters.resilience.breaker import CircuitBreaker
-from connector.adapters.resilience.bulkhead import Bulkhead
 from connector.platform.ports import Clock
+from connector.tools.adapters.resilience.breaker import CircuitBreaker
+from connector.tools.adapters.resilience.bulkhead import Bulkhead
 
 
 class ResilienceGuard:

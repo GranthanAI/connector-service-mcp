@@ -6,8 +6,6 @@ from typing import Any
 import httpx2
 from mcp import MCPError
 
-from connector.adapters.mcp.session_factory import HttpOutcome
-from connector.domain.results import ContentPart, PartKind
 from connector.platform.errors import (
     AppAuthError,
     AppRateLimited,
@@ -18,6 +16,8 @@ from connector.platform.errors import (
     ToolNotAllowed,
 )
 from connector.platform.records import RemoteResult, RemoteTool
+from connector.tools.adapters.mcp.session_factory import HttpOutcome
+from connector.tools.domain.results import ContentPart, PartKind
 
 MAX_ERROR_CHARS = 300
 

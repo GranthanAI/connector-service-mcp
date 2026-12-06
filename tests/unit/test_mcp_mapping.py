@@ -3,8 +3,6 @@
 import httpx2
 from mcp.shared.exceptions import MCPError
 
-from connector.adapters.mcp.mapping import leaves, translate
-from connector.adapters.mcp.session_factory import HttpOutcome
 from connector.platform.errors import (
     AppAuthError,
     AppRateLimited,
@@ -13,6 +11,8 @@ from connector.platform.errors import (
     ToolFailed,
     ToolNotAllowed,
 )
+from connector.tools.adapters.mcp.mapping import leaves, translate
+from connector.tools.adapters.mcp.session_factory import HttpOutcome
 
 
 def test_the_http_status_wins_over_the_generic_sdk_error() -> None:

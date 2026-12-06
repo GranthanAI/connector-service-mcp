@@ -5,8 +5,6 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.resilience.breaker import BreakerState, CircuitBreaker
-from connector.adapters.resilience.bulkhead import Bulkhead
 from connector.platform.errors import (
     AppRateLimited,
     AppUnavailable,
@@ -15,6 +13,8 @@ from connector.platform.errors import (
     ToolFailed,
 )
 from connector.platform.observability import BREAKER_STATE, BULKHEAD_REJECTED
+from connector.tools.adapters.resilience.breaker import BreakerState, CircuitBreaker
+from connector.tools.adapters.resilience.bulkhead import Bulkhead
 from tests.fakes.fake_mcp_server import HttpFailure
 from tests.support import infra
 from tests.support.clock import FrozenClock

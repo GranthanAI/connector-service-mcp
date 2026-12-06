@@ -7,8 +7,8 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any
 
-from connector.domain.tool_names import ToolNameError, expose_name
 from connector.platform.errors import AppNotSupported, CatalogError, ToolNotAllowed
+from connector.tools.domain.tool_names import ToolNameError, expose_name
 
 APP_ID_RE = re.compile(r"^[a-z][a-z0-9]{1,19}$")
 
