@@ -34,7 +34,7 @@ These override the HLD.
 
 | # | Decision | Replaces |
 | --- | --- | --- |
-| D1 | **Hexagonal layout copied from billing-service** (`src/connector/{domain,app,adapters,api,jobs}`, import-linter contracts), not organisation-service's flat `app/` layout | HLD phase 0 "layout copied from organisation-service" |
+| D1 | **Hexagonal layout copied from billing-service** (import-linter contracts), not organisation-service's flat `app/` layout. Since R4 the folders are per feature: `src/connector/{connectors,oauth,tools,actions,connections,platform,api,jobs}`, and each feature has `domain`, `use_cases` and `adapters` instead of one global `domain/`, `app/` and `adapters/` | HLD phase 0 "layout copied from organisation-service" |
 | D2 | Package name `connector`; dev port **8011**; processes `connector-api` and `connector-worker` from one image | — |
 | D3 | Postgres database `connector_db`, roles `connector_migrator` (DDL) and `connector_app` (DML only), as in billing | HLD "`connector` database" |
 | D4 | `tool_calls` is **range-partitioned by month**; retention drops whole partitions instead of running `DELETE` | HLD "keep 90 days" (same rule, cheaper) |
@@ -49,33 +49,38 @@ These override the HLD.
 
 ## 2. Architecture style and layer rules
 
-Ports and adapters (hexagonal), the same as billing-service:
+Ports and adapters (hexagonal), the same as billing-service, with one folder per feature (R4). Each feature repeats
+the same three layers; the shared kernel and everything that talks to Postgres, Valkey, Kafka, crypto, HTTP and
+billing is in `platform/`:
 
 ```
             ┌─────────────────────────── api (FastAPI routers, middleware, request/response models)
             │                ┌────────── jobs (scheduler, handlers)
             ▼                ▼
-        ┌───────────────────────────┐
-        │ app: use cases + ports    │  ← depends on domain and on Protocols it defines (ports.py)
-        └─────────────┬─────────────┘
-                      ▼
-        ┌───────────────────────────┐
-        │ domain: pure rules        │  ← standard library only
-        └───────────────────────────┘
-        adapters implement ports (Postgres, Valkey, Kafka, MCP, OAuth, crypto, billing gRPC)
+        ┌───────────────────────────────────────────────┐
+        │ <feature>/use_cases: use cases + ports        │  ← depends on domain and on Protocols (platform/ports.py)
+        └─────────────────────┬─────────────────────────┘
+                              ▼
+        ┌───────────────────────────────────────────────┐
+        │ <feature>/domain: pure rules                  │  ← standard library only
+        └───────────────────────────────────────────────┘
+        <feature>/adapters and platform/{db,valkey,kafka,crypto,http,billing} implement the ports
         platform/wiring.py is the only place that knows which adapter fills which port
 ```
 
+Features: `connectors` (the app registry), `oauth`, `tools`, `actions`, `connections`. `platform/` also holds the
+shared kernel (`errors`, `ids`, `calendar`, `limits`, `ports`, `records`, `events`, `context`, `aad`, `plan_gate`).
+
 | Layer | May import | Must not import |
 | --- | --- | --- |
-| `domain` | Standard library only | Everything else (pydantic, httpx, sqlalchemy, mcp, fastapi, …) |
-| `app` | `domain`, its own `ports.py` and records | `adapters`, `api`, `jobs`, fastapi, sqlalchemy, httpx, mcp |
-| `adapters` | `domain`, `app` (ports, records), third-party libraries | `api`, `jobs` |
-| `api` | `app`, `domain`, `wiring` | `adapters` directly (only through `wiring`) |
-| `jobs` | `app`, `domain`, `wiring` | `api` |
+| `<feature>/domain` (and `platform/errors.py`, `ids.py`, `calendar.py`, `limits.py`) | Standard library and other domain modules | Everything else (pydantic, httpx, sqlalchemy, mcp, fastapi, `use_cases`, `adapters`, `platform` infrastructure, …) |
+| `<feature>/use_cases` (and `platform/ports.py`, `records.py`, `events.py`, `context.py`, `aad.py`, `plan_gate.py`) | `domain`, `platform/ports.py` and records | `adapters`, `api`, `jobs`, `platform/{db,valkey,kafka,crypto,http,billing,wiring}`, fastapi, sqlalchemy, httpx, mcp |
+| `<feature>/adapters`, `platform/{db,valkey,kafka,crypto,http,billing}` | `domain`, `use_cases` (ports, records), third-party libraries | `api`, `jobs` |
+| `api` | `use_cases`, `domain`, `platform/wiring.py` | `adapters` directly (only through `platform/wiring.py`) |
+| `jobs` | `use_cases`, `domain`, `platform/wiring.py` | `api`; the strategies in `connectors/` |
 | `gen` (protobuf) | — | used only by `platform/billing` |
 
-`pyproject.toml`:
+`pyproject.toml` (the names with `*` are wildcards over the features):
 
 ```toml
 [tool.importlinter]
@@ -83,37 +88,169 @@ root_package = "connector"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "domain imports only the standard library"
+name = "domain imports only the standard library (and other domain modules)"
 type = "forbidden"
-source_modules = ["connector.domain"]
-forbidden_modules = ["connector.app", "connector.adapters", "connector.api", "connector.jobs", "connector.settings",
-  "connector.wiring", "fastapi", "pydantic", "pydantic_settings", "sqlalchemy", "asyncpg", "alembic", "valkey",
-  "aiokafka", "grpc", "httpx", "mcp", "cryptography", "structlog", "prometheus_client", "yaml", "starlette"]
+source_modules = [
+  "connector.*.domain",
+  "connector.platform.errors",
+  "connector.platform.ids",
+  "connector.platform.calendar",
+  "connector.platform.limits",
+]
+forbidden_modules = [
+  "connector.*.use_cases",
+  "connector.*.adapters",
+  "connector.api",
+  "connector.jobs",
+  "connector.platform.settings",
+  "connector.platform.wiring",
+  "connector.platform.observability",
+  "connector.platform.redaction",
+  "connector.platform.uuid7",
+  "connector.platform.clock",
+  "connector.platform.metrics",
+  "connector.platform.probes",
+  "connector.platform.db",
+  "connector.platform.valkey",
+  "connector.platform.kafka",
+  "connector.platform.crypto",
+  "connector.platform.http",
+  "connector.platform.billing",
+  "connector.platform.ports",
+  "connector.platform.records",
+  "connector.platform.events",
+  "connector.platform.context",
+  "connector.platform.aad",
+  "connector.platform.plan_gate",
+  "fastapi",
+  "pydantic",
+  "pydantic_settings",
+  "sqlalchemy",
+  "asyncpg",
+  "alembic",
+  "valkey",
+  "redis",
+  "aiokafka",
+  "grpc",
+  "httpx",
+  "mcp",
+  "cryptography",
+  "structlog",
+  "prometheus_client",
+  "yaml",
+  "starlette",
+]
 
 [[tool.importlinter.contracts]]
-name = "app depends on domain and ports only"
+name = "use cases depend on domain and ports only"
 type = "forbidden"
-source_modules = ["connector.app"]
-forbidden_modules = ["connector.adapters", "connector.api", "connector.jobs", "connector.wiring",
-  "fastapi", "sqlalchemy", "httpx", "mcp", "valkey", "aiokafka", "cryptography"]
+source_modules = [
+  "connector.*.use_cases",
+  "connector.platform.ports",
+  "connector.platform.records",
+  "connector.platform.events",
+  "connector.platform.context",
+  "connector.platform.aad",
+  "connector.platform.plan_gate",
+]
+forbidden_modules = [
+  "connector.*.adapters",
+  "connector.api",
+  "connector.jobs",
+  "connector.platform.wiring",
+  "connector.platform.db",
+  "connector.platform.valkey",
+  "connector.platform.kafka",
+  "connector.platform.crypto",
+  "connector.platform.http",
+  "connector.platform.billing",
+  "fastapi",
+  "sqlalchemy",
+  "httpx",
+  "mcp",
+  "valkey",
+  "redis",
+  "aiokafka",
+  "cryptography",
+]
 
 [[tool.importlinter.contracts]]
 name = "adapters do not import api or jobs"
 type = "forbidden"
-source_modules = ["connector.adapters"]
-forbidden_modules = ["connector.api", "connector.jobs"]
+source_modules = [
+  "connector.*.adapters",
+  "connector.platform.db",
+  "connector.platform.valkey",
+  "connector.platform.kafka",
+  "connector.platform.crypto",
+  "connector.platform.http",
+  "connector.platform.billing",
+]
+forbidden_modules = [
+  "connector.api",
+  "connector.jobs",
+]
 
 [[tool.importlinter.contracts]]
 name = "api reaches adapters only through wiring"
 type = "forbidden"
-source_modules = ["connector.api"]
-forbidden_modules = ["connector.adapters"]
+allow_indirect_imports = true  # wiring.py is the sanctioned bridge to adapters
+source_modules = [
+  "connector.api",
+]
+forbidden_modules = [
+  "connector.*.adapters",
+  "connector.platform.db",
+  "connector.platform.valkey",
+  "connector.platform.kafka",
+  "connector.platform.crypto",
+  "connector.platform.http",
+  "connector.platform.billing",
+]
 
 [[tool.importlinter.contracts]]
-name = "generated protobuf only in the billing adapter"
+name = "domain, use cases and jobs do not import the connector strategies"
 type = "forbidden"
-source_modules = ["connector.domain", "connector.app", "connector.api", "connector.jobs"]
-forbidden_modules = ["connector.gen"]
+allow_indirect_imports = true  # wiring.py and settings.py are the sanctioned bridges
+source_modules = [
+  "connector.*.domain",
+  "connector.*.use_cases",
+  "connector.jobs",
+  "connector.platform.errors",
+  "connector.platform.ids",
+  "connector.platform.calendar",
+  "connector.platform.limits",
+  "connector.platform.ports",
+  "connector.platform.records",
+  "connector.platform.events",
+  "connector.platform.context",
+  "connector.platform.aad",
+  "connector.platform.plan_gate",
+]
+forbidden_modules = [
+  "connector.connectors.loader",
+  "connector.connectors.registry",
+  "connector.connectors.auth_kinds",
+  "connector.connectors.account_sources",
+  "connector.connectors.revoke_kinds",
+  "connector.connectors.adapters",
+  "connector.connectors.manifest",
+]
+
+[[tool.importlinter.contracts]]
+name = "generated protobuf only in the billing client"
+type = "forbidden"
+allow_indirect_imports = true  # wiring.py is the sanctioned bridge to the billing client
+source_modules = [
+  "connector.*.domain",
+  "connector.*.use_cases",
+  "connector.*.adapters",
+  "connector.api",
+  "connector.jobs",
+]
+forbidden_modules = [
+  "connector.gen",
+]
 ```
 
 ---
@@ -162,63 +299,93 @@ connector-service/
 │   ├── topics.txt                 # every topic produced or consumed
 │   ├── gen_contracts.py           # writes contracts/*.json
 │   └── dev_connect.py             # prints an authorize URL for a local user (manual testing)
-├── src/connector/
+├── src/connector/                 # one folder per feature (R4); each feature repeats domain / use_cases / adapters
 │   ├── __init__.py
-│   ├── platform/settings.py                # pydantic-settings + production guard
-│   ├── platform/wiring.py                  # composition root: builds adapters, injects into use cases
 │   ├── main_api.py                # uvicorn entry: FastAPI app
 │   ├── main_worker.py             # outbox relay, consumers, job scheduler, audit writer
-│   ├── platform/observability.py           # structlog, Prometheus, OpenTelemetry, Sentry setup
-│   ├── platform/redaction.py               # log processors that strip secrets
-│   │
-│   ├── domain/                    # pure rules, standard library only
-│   │   ├── __init__.py
-│   │   ├── ids.py                 # ConnectionId, ActionId, UserId (NewType over UUID), AppId (str)
-│   │   ├── errors.py              # ConnectorError + one subclass per error code
-│   │   ├── catalog.py             # AppSpec, ToolSpec, AuthKind, Risk, Catalog (immutable)
-│   │   ├── connection.py          # Connection entity + state machine
-│   │   ├── tokens.py              # TokenSet, needs_refresh(), RefreshOutcome
-│   │   ├── oauth.py               # PkcePair, OAuthState, parse_www_authenticate(), host_allowed()
-│   │   ├── tool_names.py          # expose_name(), split_name(), NAME_RE
-│   │   ├── schemas.py             # trim_schema(), validate_args() (stdlib JSON-Schema subset)
-│   │   ├── results.py             # ContentPart, truncate_text(), flatten_content()
-│   │   ├── limits.py              # PlanLimits, can_connect(), can_write(), pick_usable_connections()
-│   │   ├── actions.py             # PendingAction state machine, render_summary()
-│   │   └── policy.py              # decide_call(): allowed / needs_confirmation / refused
-│   │
-│   ├── app/                       # use cases and ports
-│   │   ├── __init__.py
-│   │   ├── ports.py               # every Protocol (section 5.1)
-│   │   ├── records.py             # DTOs crossing ports (ConnectionRecord, CredentialRecord, …)
-│   │   ├── events.py              # OutboxEvent + builders for connector.* events
-│   │   ├── context.py             # RequestContext(user_id, correlation_id, trace_id)
-│   │   ├── catalog_service.py     # ListApps
-│   │   ├── connect.py             # StartConnect, CompleteConnect, StartReconnect
-│   │   ├── connections.py         # ListConnections, Disconnect
-│   │   ├── token_service.py       # get_fresh_token(), refresh_locked()
-│   │   ├── tool_service.py        # ListUserTools, CallTool
-│   │   ├── actions.py             # ApproveAction, DenyAction, GetAction, ExpireActions (phase 9)
-│   │   ├── purge.py               # PurgeUser (user.deleted), SweepDeleted
-│   │   ├── revoke.py              # RevokeAtApp (worker)
-│   │   ├── plan_gate.py           # PlanGate: limits with cache and fallback rules
-│   │   └── rekey.py               # ReencryptOldKeys
 │   │
 │   ├── connectors/                # the app registry in code (section 6.1, 6.4; docs/ARCHITECTURE.md)
+│   │   ├── domain.py              # AppSpec, ToolSpec, AccountSpec, Risk, Catalog (immutable), mcp_request_headers()
+│   │   ├── use_cases.py           # ListApps
 │   │   ├── manifest.py            # reads connectors/<id>/ (connector.yaml, tools.md), catalogue hash
-│   │   ├── loader.py              # folders + JSON Schema → domain.Catalog
+│   │   ├── loader.py              # folders + JSON Schema → Catalog
 │   │   ├── auth_kinds.py          # oauth_static, oauth_discovery
 │   │   ├── account_sources.py     # http_get, token_response
 │   │   ├── revoke_kinds.py        # github_grant, rfc7009 (none: nothing to call)
 │   │   ├── adapters.py            # remote_mcp, native:<module>:<Class>
 │   │   └── registry.py            # builds the four registries
 │   │
-│   ├── adapters/
-│   │   ├── __init__.py
+│   ├── oauth/                     # connect, callback, refresh, revoke
+│   │   ├── domain/
+│   │   │   ├── oauth.py           # PkcePair, OAuthState, parse_www_authenticate(), host_allowed()
+│   │   │   └── tokens.py          # TokenSet, needs_refresh(), merge_refresh()
+│   │   ├── use_cases/
+│   │   │   ├── connect.py         # StartConnect, CompleteConnect, StartReconnect
+│   │   │   ├── token_service.py   # get_fresh_token(), refresh_locked()
+│   │   │   └── revoke_queue.py    # queue_revoke(): enqueues the revoke job
+│   │   └── adapters/
+│   │       ├── discovery.py       # protected-resource + auth-server metadata
+│   │       ├── registration.py    # dynamic client registration
+│   │       ├── token_client.py    # code exchange, refresh, revoke (RFC 6749/7009)
+│   │       ├── client_store.py    # OAuthClientResolver: static from env, DCR from DB
+│   │       ├── account_info.py    # AccountInfoRouter: picks the connector's `account.from` source
+│   │       └── responses.py       # small helpers for an app's HTTP answers
+│   │
+│   ├── tools/                     # list, call, MCP client, naming, schemas, breaker
+│   │   ├── domain/
+│   │   │   ├── tool_names.py      # expose_name(), NAME_RE
+│   │   │   ├── schemas.py         # trim_schema(), validate_args() (stdlib JSON-Schema subset)
+│   │   │   ├── results.py         # ContentPart, truncate_text(), flatten_content()
+│   │   │   └── policy.py          # decide_call(): allowed / needs_confirmation / refused
+│   │   ├── use_cases.py           # ListUserTools, CallTool
+│   │   └── adapters/
+│   │       ├── mcp/
+│   │       │   ├── session_factory.py # McpSessionFactory (per call), later PooledSessionFactory
+│   │       │   ├── remote_adapter.py  # RemoteMcpAdapter implements ConnectorAdapter
+│   │       │   └── mapping.py         # SDK types → ContentPart / ToolSpec
+│   │       ├── resilience/
+│   │       │   ├── breaker.py     # CircuitBreaker per app
+│   │       │   ├── bulkhead.py    # asyncio.Semaphore per app
+│   │       │   └── guard.py       # breaker + bulkhead around one call
+│   │       ├── audit/
+│   │       │   └── batch_writer.py # AuditSink: bounded queue → COPY/INSERT batches
+│   │       └── native/            # later: google_drive.py implementing ConnectorAdapter
+│   │
+│   ├── actions/                   # pending writes and approval
+│   │   ├── domain.py              # PendingAction state machine, render_summary()
+│   │   └── use_cases.py           # CreatePendingAction, ApproveAction, DenyAction, GetAction, ExpireActions, StuckActions
+│   │
+│   ├── connections/               # list, disconnect, purge, deleted users
+│   │   ├── domain.py              # Connection entity + state machine
+│   │   └── use_cases/
+│   │       ├── connections.py     # ListConnections, Disconnect
+│   │       ├── purge.py           # PurgeUser (user.deleted), SweepDeleted
+│   │       ├── deleted_users.py   # DeletedUsers: tombstones and the cache in front of them
+│   │       └── convert.py         # ConnectionRecord → Connection
+│   │
+│   ├── platform/                  # shared kernel + everything that touches the outside
+│   │   ├── errors.py              # ConnectorError + one subclass per error code        (pure)
+│   │   ├── ids.py                 # ConnectionId, ActionId, UserId (NewType over UUID), AppId (str)   (pure)
+│   │   ├── calendar.py            # IST day helpers                                     (pure)
+│   │   ├── limits.py              # PlanLimits, can_connect(), can_write(), pick_usable_connections()   (pure)
+│   │   ├── ports.py               # every Protocol (section 5.1)
+│   │   ├── records.py             # DTOs crossing ports (ConnectionRecord, CredentialRecord, …)
+│   │   ├── events.py              # OutboxEvent + builders for connector.* events
+│   │   ├── context.py             # RequestContext(user_id, correlation_id, trace_id)
+│   │   ├── aad.py                 # AAD builders for the sealed fields
+│   │   ├── plan_gate.py           # PlanGate: limits with cache and fallback rules
+│   │   ├── settings.py            # pydantic-settings + production guard
+│   │   ├── wiring.py              # composition root: builds adapters, injects into use cases
+│   │   ├── observability.py       # structlog, Prometheus, OpenTelemetry, Sentry setup
+│   │   ├── redaction.py           # log processors that strip secrets
+│   │   ├── metrics.py             # PrometheusMetrics (the Metrics port)
+│   │   ├── probes.py              # readiness probes
 │   │   ├── clock.py               # SystemClock
-│   │   ├── ids.py                 # uuid7 generator
+│   │   ├── uuid7.py               # uuid7 generator
 │   │   ├── crypto/
 │   │   │   ├── keyring.py         # parses CONNECTOR_ENCRYPTION_KEYS
-│   │   │   └── aesgcm_cipher.py   # SecretCipher (AES-256-GCM, AAD)
+│   │   │   ├── aesgcm_cipher.py   # SecretCipher (AES-256-GCM, AAD)
+│   │   │   └── rekey.py           # ReencryptOldKeys
 │   │   ├── db/
 │   │   │   ├── engine.py          # async engine, pool sizing
 │   │   │   ├── tables.py          # SQLAlchemy Core tables
@@ -227,19 +394,15 @@ connector-service/
 │   │   │   └── repos/
 │   │   │       ├── connections.py
 │   │   │       ├── credentials.py
-│   │   │       ├── oauth_clients.py
-│   │   │       ├── connection_events.py
 │   │   │       ├── actions.py
-│   │   │       ├── tool_calls.py
-│   │   │       ├── outbox.py
-│   │   │       ├── inbox.py       # processed_events
-│   │   │       ├── idempotency.py
-│   │   │       └── jobs.py
+│   │   │       ├── housekeeping.py
+│   │   │       └── plumbing.py    # outbox, inbox, jobs, idempotency, tool calls, events
 │   │   ├── valkey/
 │   │   │   ├── client.py
 │   │   │   ├── keys.py            # every key builder in one file (section 9)
 │   │   │   ├── oauth_state.py     # OAuthStateStore
 │   │   │   ├── tool_cache.py      # ToolCache with generation counters
+│   │   │   ├── meta_cache.py, limits_cache.py, deleted_user_cache.py, write_counter.py
 │   │   │   ├── locks.py           # DistributedLock (SET NX PX + token-checked release)
 │   │   │   ├── rate_limit.py      # RateLimiter, ConcurrencyLimiter
 │   │   │   └── scripts/
@@ -249,34 +412,18 @@ connector-service/
 │   │   │       └── unlock.lua
 │   │   ├── http/
 │   │   │   └── outbound.py        # OutboundHttp: httpx factory with host allow-list, timeouts, redaction
-│   │   ├── oauth/
-│   │   │   ├── discovery.py       # protected-resource + auth-server metadata
-│   │   │   ├── registration.py    # dynamic client registration
-│   │   │   ├── token_client.py    # code exchange, refresh, revoke (RFC 6749/7009)
-│   │   │   ├── client_store.py    # OAuthClientResolver: static from env, DCR from DB
-│   │   │   ├── account_info.py    # AccountInfoRouter: picks the connector's `account.from` source
-│   │   │   └── responses.py       # small helpers for an app's HTTP answers
-│   │   ├── mcp/
-│   │   │   ├── session_factory.py # McpSessionFactory (per call), later PooledSessionFactory
-│   │   │   ├── remote_adapter.py  # RemoteMcpAdapter implements ConnectorAdapter
-│   │   │   └── mapping.py         # SDK types → domain ContentPart / ToolSpec
-│   │   ├── native/                # later: google_drive.py implementing ConnectorAdapter
-│   │   ├── resilience/
-│   │   │   ├── breaker.py         # CircuitBreaker per app
-│   │   │   └── bulkhead.py        # asyncio.Semaphore per app
 │   │   ├── billing/
 │   │   │   └── grpc_client.py     # EntitlementsClient → PlanLimits
-│   │   ├── kafka/
-│   │   │   ├── producer.py
-│   │   │   ├── consumer.py        # generic loop: decode, inbox check, handler, commit, DLQ
-│   │   │   ├── outbox_relay.py
-│   │   │   ├── schemas.py         # produced (strict) and consumed (lenient) events
-│   │   │   ├── user_consumer.py   # user.deleted → PurgeUser
-│   │   │   └── dlq.py
-│   │   └── audit/
-│   │       └── batch_writer.py    # AuditSink: bounded queue → COPY/INSERT batches
+│   │   └── kafka/
+│   │       ├── producer.py
+│   │       ├── consumer.py        # generic loop: decode, inbox check, handler, commit, DLQ
+│   │       ├── outbox_relay.py
+│   │       ├── schemas.py         # produced (strict) and consumed (lenient) events
+│   │       ├── codec.py, topics.py, tool_called.py
+│   │       ├── user_consumer.py   # user.deleted → PurgeUser
+│   │       └── dlq.py
 │   │
-│   ├── api/
+│   ├── api/                       # routes and HTTP plumbing; reaches adapters only through platform/wiring.py
 │   │   ├── __init__.py
 │   │   ├── app_factory.py         # create_app(container): routers, middleware, lifespan
 │   │   ├── deps.py                # FastAPI dependencies: container, RequestContext, uow
@@ -290,9 +437,10 @@ connector-service/
 │   │   ├── health.py              # /healthz /readyz /metrics
 │   │   ├── public/
 │   │   │   ├── apps.py
+│   │   │   ├── connect.py
 │   │   │   ├── connections.py
 │   │   │   ├── oauth_callback.py
-│   │   │   ├── actions.py         # phase 9
+│   │   │   ├── actions.py
 │   │   │   └── models.py          # request/response pydantic models
 │   │   └── internal/
 │   │       ├── tools.py
@@ -304,13 +452,12 @@ connector-service/
 │   │   ├── __init__.py
 │   │   ├── runner.py              # jobs table + SKIP LOCKED (copy billing's)
 │   │   ├── scheduler.py           # cron-like schedule → enqueue
+│   │   ├── gauge.py               # connection gauge
+│   │   ├── worker_health.py       # worker /healthz on 8012
 │   │   └── handlers/
 │   │       ├── revoke.py
 │   │       ├── proactive_refresh.py
-│   │       ├── expire_actions.py
-│   │       ├── partitions.py
-│   │       ├── purge_sweep.py
-│   │       └── rekey.py
+│   │       └── housekeeping.py    # partitions, purge sweep, rekey, idempotency gc, expire and stuck actions, table counts
 │   │
 │   └── gen/                       # generated protobuf (billing), never edited
 │
@@ -750,7 +897,7 @@ class AuditSink(Protocol):
     def record(self, row: ToolCallRecord) -> None: ...  # non-blocking
 
 
-class Metrics(Protocol):  # thin wrapper so app/ stays pure
+class Metrics(Protocol):  # thin wrapper so use cases stay pure
     def tool_call(self, app: str, tool: str, status: str, seconds: float) -> None: ...
     def oauth(self, app: str, result: str) -> None: ...
     def refresh(self, app: str, result: str) -> None: ...
@@ -884,7 +1031,7 @@ Each app is a folder `connectors/<id>/` with `connector.yaml` (sign-in `auth`, `
 
 - `keyring.py`: `CONNECTOR_ENCRYPTION_KEYS="k2:<b64 32 bytes>,k1:<b64>"`; the first key is current; key ids match `^[a-z0-9]{1,8}$`; duplicate ids or wrong lengths fail at start.
 - `aesgcm_cipher.py`: `cryptography.hazmat.primitives.ciphers.aead.AESGCM`; blob = `nonce(12) || ciphertext+tag`; stored as `bytea` with `key_id` in its own column.
-- AAD strings (constant, in `app/`): `credentials:{conn_id}:{user_id}:{field}`, `oauth_client:{app_id}`, `action_args:{action_id}:{user_id}`, `action_result:{action_id}:{user_id}`.
+- AAD strings (constant, in `platform/aad.py`): `credentials:{conn_id}:{user_id}:{field}`, `oauth_client:{app_id}`, `action_args:{action_id}:{user_id}`, `action_result:{action_id}:{user_id}`.
 - Later `kms_envelope_cipher.py`: a per-row data key encrypted by AWS KMS. Same port, so no change to use cases.
 
 ### 6.3 Outbound HTTP (`platform/http/outbound.py`)
