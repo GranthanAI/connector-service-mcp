@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.domain.connection import ConnStatus
+from connector.connections.domain import ConnStatus
 from connector.platform.db import tables
 from tests.fakes.fake_mcp_server import HttpFailure
 from tests.support import infra

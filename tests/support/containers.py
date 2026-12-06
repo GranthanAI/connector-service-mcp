@@ -16,9 +16,9 @@ from connector.actions.use_cases import (
     WriteCounter,
     WriteCountStore,
 )
-from connector.app.connections import Disconnect, ListConnections
-from connector.app.deleted_users import DeletedUsers
-from connector.app.purge import PurgeUser
+from connector.connections.use_cases.connections import Disconnect, ListConnections
+from connector.connections.use_cases.deleted_users import DeletedUsers
+from connector.connections.use_cases.purge import PurgeUser
 from connector.connectors.domain import Catalog
 from connector.connectors.loader import load_catalog
 from connector.connectors.registry import build_registry

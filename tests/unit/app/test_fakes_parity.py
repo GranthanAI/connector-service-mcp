@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from connector.domain.connection import ConnStatus
+from connector.connections.domain import ConnStatus
 from connector.platform import aad
 from connector.platform.errors import AlreadyConnected, DecryptError
 from connector.platform.records import (

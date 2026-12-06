@@ -7,7 +7,7 @@ from uuid import uuid4
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.domain.connection import ConnStatus
+from connector.connections.domain import ConnStatus
 from connector.platform.db import tables
 from connector.platform.db.uow import SqlUnitOfWork
 from connector.platform.observability import AUDIT_DROPPED

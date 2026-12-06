@@ -9,7 +9,7 @@ from typing import Any
 from uuid import UUID
 
 from connector.actions.domain import ActionStatus
-from connector.domain.connection import ConnStatus
+from connector.connections.domain import ConnStatus
 from connector.tools.domain.results import ContentPart
 
 

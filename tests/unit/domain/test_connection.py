@@ -4,7 +4,7 @@ from uuid import UUID
 
 import pytest
 
-from connector.domain.connection import Connection, ConnEvent, ConnStatus
+from connector.connections.domain import Connection, ConnEvent, ConnStatus
 from connector.platform.errors import InvalidTransition
 from connector.platform.ids import ConnectionId, UserId
 

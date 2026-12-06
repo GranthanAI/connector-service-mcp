@@ -4,8 +4,8 @@ from uuid import UUID
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from connector.connections.domain import Connection, ConnEvent, ConnStatus
 from connector.connectors.domain import AppSpec, Catalog, Risk, ToolSpec
-from connector.domain.connection import Connection, ConnEvent, ConnStatus
 from connector.oauth.domain.oauth import host_allowed
 from connector.platform.errors import InvalidTransition
 from connector.platform.ids import ConnectionId, UserId

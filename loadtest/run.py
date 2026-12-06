@@ -32,7 +32,7 @@ from tests.support import infra
 from tests.support.containers import GATEWAY_SECRET, LLM_TOKEN
 from tests.support.notion_env import CIPHER, NOW
 
-from connector.domain.connection import ConnStatus
+from connector.connections.domain import ConnStatus
 from connector.platform.aad import aad_credentials
 from connector.platform.db.uow import SqlUnitOfWork
 from connector.platform.records import ConnectionRecord, CredentialRecord

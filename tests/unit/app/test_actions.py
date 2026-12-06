@@ -16,8 +16,8 @@ from connector.actions.use_cases import (
     WriteCounter,
     _first_url,
 )
+from connector.connections.domain import ConnStatus
 from connector.connectors.loader import load_catalog
-from connector.domain.connection import ConnStatus
 from connector.platform.aad import aad_action_args, aad_action_result
 from connector.platform.context import RequestContext
 from connector.platform.errors import (

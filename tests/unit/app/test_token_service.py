@@ -8,8 +8,8 @@ from uuid import UUID, uuid4
 import pytest
 import structlog
 
+from connector.connections.domain import ConnStatus
 from connector.connectors.loader import load_catalog
-from connector.domain.connection import ConnStatus
 from connector.oauth.use_cases.token_service import TokenService
 from connector.platform.aad import aad_credentials
 from connector.platform.errors import (

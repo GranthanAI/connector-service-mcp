@@ -5,11 +5,11 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from connector.app.connections import Disconnect, ListConnections
-from connector.app.deleted_users import DeletedUsers
+from connector.connections.domain import ConnStatus
+from connector.connections.use_cases.connections import Disconnect, ListConnections
+from connector.connections.use_cases.deleted_users import DeletedUsers
 from connector.connectors.loader import load_catalog
 from connector.connectors.use_cases import ListApps
-from connector.domain.connection import ConnStatus
 from connector.oauth.adapters.client_store import EnvClientResolver
 from connector.platform.aad import aad_credentials, aad_job_payload
 from connector.platform.context import RequestContext

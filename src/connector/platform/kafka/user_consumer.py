@@ -1,6 +1,6 @@
 """The `user.deleted` consumer: auth-service's event -> PurgeUser."""
 
-from connector.app.purge import PurgeUser
+from connector.connections.use_cases.purge import PurgeUser
 from connector.platform.kafka import topics
 from connector.platform.kafka.consumer import KafkaEventConsumer
 from connector.platform.kafka.producer import KafkaProducer

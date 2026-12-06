@@ -27,9 +27,9 @@ from connector.actions.domain import (
     PendingAction,
     render_summary,
 )
-from connector.app.deleted_users import DeletedUsers
+from connector.connections.domain import ConnStatus
+from connector.connections.use_cases.deleted_users import DeletedUsers
 from connector.connectors.domain import AppSpec, Catalog, Risk, ToolSpec
-from connector.domain.connection import ConnStatus
 from connector.oauth.domain.oauth import host_allowed
 from connector.platform import events
 from connector.platform.aad import aad_action_args, aad_action_result

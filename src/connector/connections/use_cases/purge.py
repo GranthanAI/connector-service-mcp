@@ -21,7 +21,7 @@ from uuid import UUID
 
 import structlog
 
-from connector.app.deleted_users import DeletedUsers
+from connector.connections.use_cases.deleted_users import DeletedUsers
 from connector.platform.context import RequestContext
 from connector.platform.errors import NotConnected
 from connector.platform.events import DisconnectReason

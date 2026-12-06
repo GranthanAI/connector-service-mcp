@@ -106,7 +106,6 @@ source_modules = [
   "connector.platform.ids",
   "connector.platform.calendar",
   "connector.platform.limits",
-  "connector.domain",
 ]
 forbidden_modules = [
   "connector.*.use_cases",
@@ -128,7 +127,6 @@ forbidden_modules = [
   "connector.platform.context",
   "connector.platform.aad",
   "connector.platform.plan_gate",
-  "connector.app",
   "fastapi",
   "pydantic",
   "pydantic_settings",
@@ -159,7 +157,6 @@ source_modules = [
   "connector.platform.context",
   "connector.platform.aad",
   "connector.platform.plan_gate",
-  "connector.app",
 ]
 forbidden_modules = [
   "connector.*.adapters",
@@ -234,8 +231,6 @@ source_modules = [
   "connector.platform.context",
   "connector.platform.aad",
   "connector.platform.plan_gate",
-  "connector.domain",
-  "connector.app",
 ]
 forbidden_modules = [
   "connector.connectors.loader",
@@ -257,8 +252,6 @@ source_modules = [
   "connector.*.adapters",
   "connector.api",
   "connector.jobs",
-  "connector.domain",
-  "connector.app",
 ]
 forbidden_modules = [
   "connector.gen",

@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from connector.actions.use_cases import ExpireActions, StuckActions
-from connector.app.purge import PurgeUser
+from connector.connections.use_cases.purge import PurgeUser
 from connector.connectors.domain import Catalog
 from connector.oauth.use_cases.token_service import TokenService
 from connector.platform.crypto.rekey import ReencryptOldKeys

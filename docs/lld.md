@@ -406,7 +406,7 @@ class Catalog:
     def app(self, app_id: str) -> AppSpec: ...  # raises AppNotSupported
 ```
 
-### 4.2 Connection state machine (`domain/connection.py`)
+### 4.2 Connection state machine (`connections/domain.py`)
 
 ```
             connect ok                 refresh ok / reconnect ok

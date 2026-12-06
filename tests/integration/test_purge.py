@@ -8,8 +8,8 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.app.purge import CONSUMER, PurgeUser
-from connector.domain.connection import ConnStatus
+from connector.connections.domain import ConnStatus
+from connector.connections.use_cases.purge import CONSUMER, PurgeUser
 from connector.jobs.handlers import load_all
 from connector.jobs.runner import JobRunner
 from connector.platform.context import RequestContext

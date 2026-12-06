@@ -17,7 +17,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from connector.api.app_factory import create_app
-from connector.domain.connection import ConnStatus
+from connector.connections.domain import ConnStatus
 from connector.jobs.handlers import load_all
 from connector.jobs.runner import JobRunner
 from connector.platform.aad import aad_credentials

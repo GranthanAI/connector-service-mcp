@@ -1,8 +1,8 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from connector.connections.domain import Connection, ConnEvent
 from connector.connectors.domain import Risk, ToolSpec
-from connector.domain.connection import Connection, ConnEvent
 from connector.platform.ids import ConnectionId, UserId
 from connector.platform.limits import PlanLimits, can_connect, can_write, pick_usable_connections
 from connector.tools.domain.policy import Decision, decide_call

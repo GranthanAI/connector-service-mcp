@@ -20,10 +20,10 @@ from uuid import UUID
 import structlog
 
 from connector.actions.use_cases import CallToolConfirm, CreatePendingAction, WriteCounter
-from connector.app.convert import domain_connection
-from connector.app.deleted_users import DeletedUsers
+from connector.connections.domain import ConnStatus
+from connector.connections.use_cases.convert import domain_connection
+from connector.connections.use_cases.deleted_users import DeletedUsers
 from connector.connectors.domain import AppSpec, Catalog, Risk
-from connector.domain.connection import ConnStatus
 from connector.oauth.use_cases.token_service import TokenService
 from connector.platform.calendar import seconds_until_ist_midnight
 from connector.platform.errors import (

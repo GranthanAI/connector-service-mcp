@@ -4,9 +4,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from uuid import UUID
 
-from connector.app.deleted_users import DeletedUsers
+from connector.connections.domain import ConnStatus
+from connector.connections.use_cases.deleted_users import DeletedUsers
 from connector.connectors.domain import Catalog, revokes_at_app
-from connector.domain.connection import ConnStatus
 from connector.platform.plan_gate import PlanGate
 from connector.platform.ports import OAuthClientResolver, UnitOfWork
 from connector.platform.records import ConnectionRecord

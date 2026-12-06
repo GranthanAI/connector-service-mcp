@@ -16,8 +16,8 @@ from types import TracebackType
 from typing import Any, Self
 from uuid import UUID
 
+from connector.connections.domain import ConnStatus
 from connector.connectors.domain import AppSpec
-from connector.domain.connection import ConnStatus
 from connector.oauth.domain.tokens import TokenSet
 from connector.platform.errors import (
     AlreadyConnected,

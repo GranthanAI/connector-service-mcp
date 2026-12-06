@@ -18,9 +18,9 @@ from connector.actions.use_cases import (
     StuckActions,
     WriteCounter,
 )
-from connector.app.connections import Disconnect, ListConnections
-from connector.app.deleted_users import DeletedUsers
-from connector.app.purge import PurgeUser
+from connector.connections.use_cases.connections import Disconnect, ListConnections
+from connector.connections.use_cases.deleted_users import DeletedUsers
+from connector.connections.use_cases.purge import PurgeUser
 from connector.connectors.domain import Catalog
 from connector.connectors.use_cases import ListApps
 from connector.jobs.handlers import JobDeps

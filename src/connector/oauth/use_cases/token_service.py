@@ -18,8 +18,8 @@ from uuid import UUID
 
 import structlog
 
+from connector.connections.domain import ConnStatus
 from connector.connectors.domain import Catalog
-from connector.domain.connection import ConnStatus
 from connector.oauth.domain.tokens import TokenSet, merge_refresh, needs_refresh
 from connector.platform import events
 from connector.platform.aad import aad_credentials

@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from connector.domain.connection import Connection, ConnStatus
+from connector.connections.domain import Connection, ConnStatus
 from connector.platform.db.tables import connections, credentials
 from connector.platform.errors import AlreadyConnected
 from connector.platform.ids import ConnectionId, UserId

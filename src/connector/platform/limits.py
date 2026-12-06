@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from connector.domain.connection import Connection
+from connector.connections.domain import Connection
 
 UNLIMITED = -1
 

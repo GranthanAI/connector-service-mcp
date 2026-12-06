@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from connector.api.app_factory import create_app
-from connector.domain.connection import ConnStatus
+from connector.connections.domain import ConnStatus
 from connector.platform.aad import aad_credentials, aad_job_payload
 from connector.platform.crypto.aesgcm_cipher import AesGcmCipher
 from connector.platform.db import tables

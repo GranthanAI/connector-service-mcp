@@ -8,8 +8,8 @@ from uuid import uuid4
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.app.deleted_users import DeletedUsers
-from connector.domain.connection import ConnStatus
+from connector.connections.domain import ConnStatus
+from connector.connections.use_cases.deleted_users import DeletedUsers
 from connector.jobs.handlers import load_all
 from connector.jobs.runner import JobRunner
 from connector.platform.context import RequestContext

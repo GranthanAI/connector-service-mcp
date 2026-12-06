@@ -6,9 +6,9 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from connector.app.deleted_users import DeletedUsers
+from connector.connections.domain import ConnStatus
+from connector.connections.use_cases.deleted_users import DeletedUsers
 from connector.connectors.loader import load_catalog
-from connector.domain.connection import ConnStatus
 from connector.oauth.domain.oauth import OAuthState, PkcePair
 from connector.oauth.use_cases.connect import (
     CompleteConnect,

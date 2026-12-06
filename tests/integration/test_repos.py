@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.domain.connection import ConnStatus
+from connector.connections.domain import ConnStatus
 from connector.platform.db.repos.connections import to_domain
 from connector.platform.db.uow import SqlUnitOfWork
 from connector.platform.errors import AlreadyConnected

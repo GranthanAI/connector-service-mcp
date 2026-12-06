@@ -7,9 +7,9 @@ from uuid import UUID
 
 import structlog
 
-from connector.app.deleted_users import DeletedUsers
+from connector.connections.domain import Connection, ConnEvent, ConnStatus
+from connector.connections.use_cases.deleted_users import DeletedUsers
 from connector.connectors.domain import Catalog, revokes_at_app
-from connector.domain.connection import Connection, ConnEvent, ConnStatus
 from connector.oauth.domain.tokens import TokenSet
 from connector.oauth.use_cases.revoke_queue import queue_revoke
 from connector.platform import events

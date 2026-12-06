@@ -9,7 +9,7 @@ import sqlalchemy as sa
 import structlog
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.domain.connection import ConnStatus
+from connector.connections.domain import ConnStatus
 from connector.jobs.gauge import ConnectionGauge
 from connector.jobs.handlers import load_all
 from connector.jobs.handlers.housekeeping import SHORT_TTL_SUFFIXES
@@ -276,7 +276,7 @@ async def test_idempotency_gc_respects_each_routes_ttl(
 async def test_the_short_ttl_suffixes_match_the_real_route_templates(
     app_engine: AsyncEngine, valkey_box: infra.ValkeySandbox
 ) -> None:
-    from connector.domain.connection import ConnStatus as Status
+    from connector.connections.domain import ConnStatus as Status
 
     async with mcp_env(app_engine, valkey_box) as env:
         user = uuid4()

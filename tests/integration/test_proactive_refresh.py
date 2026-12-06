@@ -136,7 +136,7 @@ async def test_needs_reauth_connections_are_left_alone(
         conn = await env.connect(uuid4())
         env.clock.advance(days=22)
         async with SqlUnitOfWork(env.engine) as uow:
-            from connector.domain.connection import ConnStatus
+            from connector.connections.domain import ConnStatus
 
             await uow.connections.update_status(conn, ConnStatus.NEEDS_REAUTH, env.clock.now())
             await uow.commit()
