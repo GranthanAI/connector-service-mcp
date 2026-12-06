@@ -108,7 +108,7 @@ def warn_about_old_settings(settings: Settings, catalog: Catalog) -> None:
     """One release of grace for the env names the first versions used (docs/ARCHITECTURE.md, "Settings")."""
     import structlog
 
-    log = structlog.get_logger("connector.platform.settings")
+    log = structlog.get_logger("connector.settings")
     for app in catalog.apps.values():
         for old, new in settings.legacy_client_env_in_use(app):
             log.warning(
