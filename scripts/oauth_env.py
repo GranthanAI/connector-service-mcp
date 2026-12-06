@@ -140,7 +140,7 @@ def render(plan: EnvPlan, notion: str) -> str:
     lines = [f"# connector-service .env for: {plan.mode}", *plan.env_lines(), ""]
     lines += [
         f"# GitHub: {plan.github_app}; set its callback to {plan.github_callback}",
-        "#   (a GitHub OAuth app has ONE callback; GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in .env must be that app's)",
+        "#   (a GitHub OAuth app has ONE callback; CONNECTOR_GITHUB_CLIENT_ID and CONNECTOR_GITHUB_CLIENT_SECRET in .env must be that app's)",
         "# Google console, Authorized JavaScript origins: " + ", ".join(plan.google_origins),
         f"# {notion}",
         *[f"# note: {n}" for n in plan.notes],

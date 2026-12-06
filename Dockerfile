@@ -12,7 +12,7 @@ RUN useradd --system --uid 10001 --no-create-home app
 COPY --from=builder /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONPATH=/app/src
 COPY src/ ./src/
-COPY config/ ./config/
+COPY connectors/ ./connectors/
 COPY migrations/ ./migrations/
 COPY scripts/ ./scripts/
 COPY alembic.ini ./

@@ -1,10 +1,14 @@
 import base64
+import shutil
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+from connector.connectors.loader import load_catalog
 from connector.settings import DEV_DATABASE_URL, DEV_ENCRYPTION_KEYS, Settings
 
+ROOT = Path(__file__).resolve().parents[2]
 GOOD_KEY = "k1:" + base64.b64encode(b"k" * 32).decode()
 PROD: dict[str, str] = {
     "ENV": "prod",
@@ -18,8 +22,8 @@ PROD: dict[str, str] = {
     "PUBLIC_BASE_URL": "https://api.granthan.com",
     "OAUTH_CALLBACK_URL": "https://api.granthan.com/api/v1/connectors/oauth/callback",
     "FRONTEND_URL": "https://app.granthan.com",
-    "GITHUB_CLIENT_ID": "id",
-    "GITHUB_CLIENT_SECRET": "s" * 40,
+    "CONNECTOR_GITHUB_CLIENT_ID": "id",
+    "CONNECTOR_GITHUB_CLIENT_SECRET": "s" * 40,
     "BILLING_GRPC_TARGET": "billing.internal:50061",
     "CONN_BILLING_TOKEN": "c" * 40,
 }
@@ -63,7 +67,7 @@ def test_every_dev_default_is_refused_in_production() -> None:
         "INTERNAL_SERVICE_TOKENS",
         "PUBLIC_BASE_URL",
         "FRONTEND_URL",
-        "GITHUB_CLIENT_ID",
+        "CONNECTOR_GITHUB_CLIENT_ID",
         "CONN_BILLING_TOKEN",
     ):
         assert name in text, name  # all problems are collected, not just the first
@@ -97,8 +101,8 @@ def test_every_dev_default_is_refused_in_production() -> None:
         ({"PUBLIC_BASE_URL": "http://127.0.0.1:8080"}, "PUBLIC_BASE_URL"),
         ({"PUBLIC_BASE_URL": "https://localhost"}, "PUBLIC_BASE_URL"),
         ({"FRONTEND_URL": "http://app.granthan.com"}, "FRONTEND_URL"),
-        ({"GITHUB_CLIENT_ID": ""}, "GITHUB_CLIENT_ID"),
-        ({"GITHUB_CLIENT_SECRET": ""}, "GITHUB_CLIENT_SECRET"),
+        ({"CONNECTOR_GITHUB_CLIENT_ID": ""}, "CONNECTOR_GITHUB_CLIENT_ID"),
+        ({"CONNECTOR_GITHUB_CLIENT_SECRET": ""}, "CONNECTOR_GITHUB_CLIENT_SECRET"),
         ({"BILLING_GRPC_TARGET": ""}, "BILLING_GRPC_TARGET"),
         ({"CONN_BILLING_TOKEN": "dev-billing-token"}, "CONN_BILLING_TOKEN"),
         ({"CONN_BILLING_TOKEN": ""}, "CONN_BILLING_TOKEN"),
@@ -112,11 +116,59 @@ def test_each_unsafe_value_is_named(override: dict[str, str], name: str) -> None
         make(**override)
 
 
-def test_github_credentials_are_not_required_when_github_is_disabled() -> None:
+def test_a_connectors_client_is_not_required_when_it_is_disabled() -> None:
     assert (
-        problems(GITHUB_CLIENT_ID="", GITHUB_CLIENT_SECRET="", CONNECTOR_DISABLED_APPS="github")
+        problems(
+            CONNECTOR_GITHUB_CLIENT_ID="",
+            CONNECTOR_GITHUB_CLIENT_SECRET="",
+            CONNECTOR_DISABLED_APPS="github",
+        )
         == []
     )
+
+
+def test_the_old_env_names_still_satisfy_the_guard_for_one_release() -> None:
+    old = {k: v for k, v in PROD.items() if not k.startswith("CONNECTOR_GITHUB")}
+    assert problems(**{**old, "GITHUB_CLIENT_ID": "id", "GITHUB_CLIENT_SECRET": "s" * 40}) == []
+    s = Settings(
+        _env_file=None,
+        **{**old, "ENV": "dev", "GITHUB_CLIENT_ID": "id", "GITHUB_CLIENT_SECRET": "x"},
+    )  # type: ignore[arg-type]
+    app = load_catalog(ROOT / "connectors").app("github")
+    assert s.client_credentials(app) == ("id", "x")
+    assert s.legacy_client_env_in_use(app) == [
+        ("GITHUB_CLIENT_ID", "CONNECTOR_GITHUB_CLIENT_ID"),
+        ("GITHUB_CLIENT_SECRET", "CONNECTOR_GITHUB_CLIENT_SECRET"),
+    ]
+    # the new name wins and is no longer reported
+    s = Settings(
+        _env_file=None,
+        **{**old, "ENV": "dev", "GITHUB_CLIENT_ID": "old", "CONNECTOR_GITHUB_CLIENT_ID": "new"},
+    )  # type: ignore[arg-type]
+    assert s.client_credentials(app)[0] == "new"
+    assert s.legacy_client_env_in_use(app) == []
+
+
+def test_the_guard_loops_over_the_connectors_folder(tmp_path: Path) -> None:
+    """A new oauth_static connector needs its two env vars, whatever it is called; oauth_discovery needs none."""
+    shutil.copytree(
+        ROOT / "connectors", tmp_path / "connectors", ignore=shutil.ignore_patterns("_template")
+    )
+    root = tmp_path / "connectors"
+    shutil.copytree(root / "github", root / "acme")
+    text = (root / "acme" / "connector.yaml").read_text(encoding="utf-8")
+    text = text.replace("id: github", "id: acme").replace("CONNECTOR_GITHUB_", "ACME_KEYS_")
+    (root / "acme" / "connector.yaml").write_text(text, encoding="utf-8")
+    found = problems(CONNECTORS_DIR=str(root))
+    assert any(
+        "ACME_KEYS_CLIENT_ID and ACME_KEYS_CLIENT_SECRET" in p and "acme" in p for p in found
+    )
+    assert (
+        problems(CONNECTORS_DIR=str(root), ACME_KEYS_CLIENT_ID="i", ACME_KEYS_CLIENT_SECRET="s")
+        == []
+    )
+    assert problems(CONNECTORS_DIR=str(root), CONNECTOR_DISABLED_APPS="acme") == []
+    assert any("CONNECTORS_DIR" in p for p in problems(CONNECTORS_DIR=str(tmp_path / "missing")))
 
 
 def test_problems_never_contain_secret_values() -> None:
@@ -179,7 +231,7 @@ CB = "https://api.granthan.com/api/v1/connectors/oauth/callback"
             },
             "OAUTH_EXTRA_REDIRECT_URIS",
         ),
-        ({"GITHUB_CLIENT_ID": ""}, "GITHUB_CLIENT_ID"),
+        ({"CONNECTOR_GITHUB_CLIENT_ID": ""}, "CONNECTOR_GITHUB_CLIENT_ID"),
     ],
 )
 def test_production_urls_must_be_https_agree_and_never_point_at_a_dev_machine(
