@@ -100,7 +100,7 @@ flowchart LR
 
 ### Catalogue
 
-`config/catalog.yaml`, loaded at start and checked by a schema. It has a `catalog_version`, like billing's `plans.yaml`. Adding an app is a YAML change plus, for sign-in type `oauth_static`, one client secret.
+`connectors/<id>/connector.yaml` (+ `tools.md`) per app, loaded at start and checked by `connectors/connector.schema.json` (the first design had one `config/catalog.yaml`). The `catalog_version` is a hash of those files. Adding an app is a YAML change plus, for sign-in type `oauth_static`, one client secret.
 
 ```yaml
 catalog_version: 2026-11-30-v1

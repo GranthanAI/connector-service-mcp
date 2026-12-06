@@ -130,7 +130,7 @@ issue or page.
 ## Rotating the GitHub OAuth secret
 
 1. In the GitHub OAuth app, generate a NEW client secret (the old one keeps working until you delete it).
-2. Put the new value in `GITHUB_CLIENT_SECRET` (the secret store, not a `.env` in a repo) and restart the API and the worker.
+2. Put the new value in `CONNECTOR_GITHUB_CLIENT_SECRET` (the secret store, not a `.env` in a repo) and restart the API and the worker.
 3. Check a connect still works (or `GET /connectors/v1/apps` shows `github` enabled), then delete the old secret on GitHub.
 
 Existing grants and stored tokens are not affected: the client id is unchanged, and refresh and revoke calls use the new secret from
@@ -143,7 +143,7 @@ prints the connector `.env` lines (`FRONTEND_URL`, `PUBLIC_BASE_URL`, `OAUTH_CAL
 comments, the GitHub callback, the Google origin to add, and a warning when Notion's registered client lacks a redirect URI. It prints
 URLs only and changes nothing.
 
-- **One GitHub OAuth app per mode** (a GitHub app has one callback). Swap `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and
+- **One GitHub OAuth app per mode** (a GitHub app has one callback). Swap `CONNECTOR_GITHUB_CLIENT_ID`, `CONNECTOR_GITHUB_CLIENT_SECRET` and
   `OAUTH_CALLBACK_URL` together.
 - **Decide the ngrok domain before registering Notion**: claim a static domain and always start the tunnel with it. A registered Notion
   client keeps its redirect URIs; a URI added later needs a new registration (old connections keep the old client).

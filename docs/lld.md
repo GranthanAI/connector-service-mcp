@@ -132,9 +132,11 @@ connector-service/
 ├── pyproject.toml                 # deps, ruff, mypy --strict, pytest, import-linter
 ├── uv.lock
 ├── alembic.ini
-├── config/
-│   ├── catalog.yaml               # supported apps and allowed tools (section 6.1)
-│   └── catalog.schema.json        # JSON Schema the loader validates against
+├── connectors/                    # the app registry: ONE FOLDER PER APP (section 6.1, docs/ARCHITECTURE.md)
+│   ├── connector.schema.json      # JSON Schema every connector.yaml is validated against
+│   ├── _template/                 # copy this folder to add an app (connector.yaml, tools.md, README.md)
+│   ├── github/                    # connector.yaml + tools.md
+│   └── notion/
 ├── contracts/
 │   ├── internal-api.openapi.json  # generated from api/internal; llm-service tests against it
 │   └── events.schema.json         # generated from adapters/kafka/schemas.py
@@ -201,12 +203,19 @@ connector-service/
 │   │   ├── plan_gate.py           # PlanGate: limits with cache and fallback rules
 │   │   └── rekey.py               # ReencryptOldKeys
 │   │
+│   ├── connectors/                # the app registry in code (section 6.1, 6.4; docs/ARCHITECTURE.md)
+│   │   ├── manifest.py            # reads connectors/<id>/ (connector.yaml, tools.md), catalogue hash
+│   │   ├── loader.py              # folders + JSON Schema → domain.Catalog
+│   │   ├── auth_kinds.py          # oauth_static, oauth_discovery
+│   │   ├── account_sources.py     # http_get, token_response
+│   │   ├── revoke_kinds.py        # github_grant, rfc7009 (none: nothing to call)
+│   │   ├── adapters.py            # remote_mcp, native:<module>:<Class>
+│   │   └── registry.py            # builds the four registries
+│   │
 │   ├── adapters/
 │   │   ├── __init__.py
 │   │   ├── clock.py               # SystemClock
 │   │   ├── ids.py                 # uuid7 generator
-│   │   ├── catalog/
-│   │   │   └── yaml_loader.py     # YAML + JSON Schema → domain.Catalog
 │   │   ├── crypto/
 │   │   │   ├── keyring.py         # parses CONNECTOR_ENCRYPTION_KEYS
 │   │   │   └── aesgcm_cipher.py   # SecretCipher (AES-256-GCM, AAD)
@@ -245,7 +254,8 @@ connector-service/
 │   │   │   ├── registration.py    # dynamic client registration
 │   │   │   ├── token_client.py    # code exchange, refresh, revoke (RFC 6749/7009)
 │   │   │   ├── client_store.py    # OAuthClientResolver: static from env, DCR from DB
-│   │   │   └── account_info.py    # fetch account label per app (GitHub /user, Notion bot owner)
+│   │   │   ├── account_info.py    # AccountInfoRouter: picks the connector's `account.from` source
+│   │   │   └── responses.py       # small helpers for an app's HTTP answers
 │   │   ├── mcp/
 │   │   │   ├── session_factory.py # McpSessionFactory (per call), later PooledSessionFactory
 │   │   │   ├── remote_adapter.py  # RemoteMcpAdapter implements ConnectorAdapter
@@ -349,16 +359,6 @@ class Risk(StrEnum):
     WRITE = "write"
 
 
-class AuthKind(StrEnum):
-    OAUTH_STATIC = "oauth_static"
-    OAUTH_DISCOVERY = "oauth_discovery"
-
-
-class AdapterKind(StrEnum):
-    REMOTE_MCP = "remote_mcp"
-    NATIVE = "native"
-
-
 @dataclass(frozen=True)
 class ToolSpec:
     remote_name: str
@@ -371,19 +371,31 @@ class ToolSpec:
 
 
 @dataclass(frozen=True)
+class AccountSpec:  # connector.yaml `account:`
+    source: str  # "http_get" | "token_response"
+    url: str | None
+    headers: Mapping[str, str]
+    label: str  # field of the JSON answer / of the token response
+    ref: str
+
+
+@dataclass(frozen=True)
 class AppSpec:
-    app_id: str  # ^[a-z][a-z0-9]{1,19}$
+    app_id: str  # ^[a-z][a-z0-9]{1,19}$ = the folder name under connectors/
     name: str
     enabled: bool
-    adapter: AdapterKind
-    auth: AuthKind
+    adapter: str  # "remote_mcp" | "native:<module>:<Class>"   (keys of the registries in connector/connectors/)
+    auth: str  # "oauth_static" | "oauth_discovery"
     mcp_url: str | None
     allowed_hosts: frozenset[str]
     scopes: tuple[str, ...]
     authorize_url: str | None  # static only
     token_url: str | None  # static only
-    revoke_kind: str | None  # "github_grant" | "rfc7009" | None
+    revoke_kind: str | None  # "github_grant" | "rfc7009" | "none"
     tools: Mapping[str, ToolSpec]  # keyed by remote_name
+    account: AccountSpec
+    client_id_env: str  # NAMES of the env vars holding the OAuth client
+    client_secret_env: str
 
 
 @dataclass(frozen=True)
@@ -856,12 +868,17 @@ After a plan change (for example Free to Pro), write tools appear in or disappea
 
 ## 6. Adapters
 
-### 6.1 Catalogue loader (`adapters/catalog/yaml_loader.py`)
+### 6.1 Connector loader (`connectors/loader.py`, `connectors/manifest.py`)
 
-1. Read `CATALOG_PATH` (default `config/catalog.yaml`). Validate with `catalog.schema.json`, which requires a `summary_template` on every write tool and `allowed_hosts` that cover `mcp_url`, `authorize_url` and `token_url`.
-2. Build the `domain.Catalog`; compute the reverse name map; call `expose_name` for every tool (fails at start if a name is too long or collides).
-3. `CONNECTOR_DISABLED_APPS=github,notion` in env turns apps off without a deploy (kill switch).
-4. The catalogue is loaded once per process. Changing it means a redeploy, and its `catalog_version` invalidates the remote-tools cache keys automatically.
+Each app is a folder `connectors/<id>/` with `connector.yaml` (sign-in `auth`, `account`, `revoke`, `mcp`, `tools` with their risk) and `tools.md` (one `## <tool name>` section per tool with `description`, `when_to_use`, `when_not_to_use`, `user_description`). Folders starting with `_` (the template) are skipped.
+
+1. Read `CONNECTORS_DIR` (default `connectors`). For each folder, merge the `tools.md` text into the tools and validate with `connectors/connector.schema.json`, which requires a `summary_template` on every write tool. The `id` must equal the folder name.
+2. Check the kind names against the registries (section 6.4): `auth.kind`, `account.from`, `revoke.kind`, `mcp.adapter` (`native:<module>:<Class>` must import). Each kind lists the fields it needs. Check that `mcp.allowed_hosts` cover `mcp.url`, `auth.authorize_url`, `auth.token_url`, `account.url` and `revoke.url`.
+3. Build the `domain.Catalog`; compute the reverse name map; call `expose_name` for every tool (fails at start if a name is too long or collides).
+4. Every problem is collected and starts with the file and the field (`connectors/github/connector.yaml: auth.kind: unknown 'x' (known: ...)`, `connectors/github/tools.md:12: ...`), so a bad connector stops the start and says where to look.
+5. `CONNECTOR_DISABLED_APPS=github,notion` in env turns apps off without a deploy (kill switch).
+6. `catalog_version` is a hash (sha256, 16 hex characters) of every loaded `connector.yaml` and `tools.md` (line endings normalised). It is exposed where the old hand-written version was (`GET /apps`, `/internal/v1/tools/list`, `connections.catalog_version`) and invalidates the remote-tools cache keys automatically.
+7. The catalogue is loaded once per process. Changing it means a restart.
 
 ### 6.2 Crypto (`adapters/crypto/`)
 
@@ -886,10 +903,10 @@ class OutboundHttp:
 
 | File | Does | Cache |
 | --- | --- | --- |
-| `discovery.py` | Static apps: the catalogue's URLs. Discovery apps, in order: (1) `GET mcp_url` without a token and read `resource_metadata` from the 401's `WWW-Authenticate`; (2) the path-inserted RFC 9728 URL `https://host/.well-known/oauth-protected-resource/<mcp path>`; (3) the same document at the host root. Notion serves it at the **host root**. Then `<issuer origin>/.well-known/oauth-authorization-server` (falls back to `openid-configuration`). Needs `authorization_endpoint` and `token_endpoint`; `S256` if `code_challenge_methods_supported` is present. **Every URL, including those the server returns, passes `host_allowed` before a request is made to it** | Valkey `conn:oauth:meta:{app_id}` 1 h |
-| `registration.py` (`ClientResolver`) | Static clients from `{APP}_CLIENT_ID/SECRET`. Discovery apps: the current row of `oauth_clients`; if there is none, register **once** under `conn:lock:dcr:{app_id}`: POST to `registration_endpoint` with `client_name`, **every** redirect URI (`OAUTH_CALLBACK_URL` + `OAUTH_EXTRA_REDIRECT_URIS`), `grant_types: [authorization_code, refresh_token]`, `response_types: [code]`, `token_endpoint_auth_method: none`. Stored per (app, client id), one current. **Never re-registered automatically**: re-registering orphans the grants made under the old client, and a refresh with a client id that differs from the grant's is `invalid_grant`. If the current client's redirect URIs do not include `OAUTH_CALLBACK_URL`, connecting is refused (`APP_MISCONFIGURED`); `scripts/oauth_client.py register` is the deliberate way to add a client. No `registration_endpoint`: `{APP}_CLIENT_ID/SECRET` as a `manual` client, else `APP_MISCONFIGURED` | DB |
-| `token_client.py` (`TokenClient`) | Form-encoded POST; `Accept: application/json`; `grant_type` and `resource` (RFC 8707, unless the catalogue says `send_resource: false`) for discovery apps; no client secret unless registration returned one. Errors: `invalid_grant` -> `RefreshRejected` (final), `invalid_client` -> `ClientRejected` (client broken), `temporarily_unavailable`, 5xx, timeouts -> `AppUnavailable`, 429 -> `AppRateLimited`. Revoke: GitHub `DELETE /applications/{client_id}/grant` (basic auth, body `{"access_token": …}`; 204, 404 and 422 mean done); RFC 7009 `POST revocation_endpoint` when the app publishes one; `revoke_kind: none` (Notion documents no revocation endpoint) queues no revoke job and the UI tells the user to remove GranthanAI in the app | — |
-| `account_info.py` | GitHub: `GET {api_base_url}/user` -> `login`, `id`. Notion: the token response's `workspace_name` (label, else "Notion workspace") and `workspace_id` (ref) | — |
+| `discovery.py` | Picks the connector's sign-in kind (`connectors/auth_kinds.py`) and caches what it fetched. `oauth_static`: the URLs in `connector.yaml`. `oauth_discovery`, in order: (1) `GET mcp_url` without a token and read `resource_metadata` from the 401's `WWW-Authenticate`; (2) the path-inserted RFC 9728 URL `https://host/.well-known/oauth-protected-resource/<mcp path>`; (3) the same document at the host root. Notion serves it at the **host root**. Then `<issuer origin>/.well-known/oauth-authorization-server` (falls back to `openid-configuration`). Needs `authorization_endpoint` and `token_endpoint`; `S256` if `code_challenge_methods_supported` is present. **Every URL, including those the server returns, passes `host_allowed` before a request is made to it** | Valkey `conn:oauth:meta:{app_id}` 1 h |
+| `registration.py` (`ClientResolver`) | Static clients from the two env vars `connector.yaml` names (`auth.client_id_env`, `auth.client_secret_env`; the first-release names `<ID>_CLIENT_ID/SECRET` still work with a warning). Discovery apps: the current row of `oauth_clients`; if there is none, register **once** under `conn:lock:dcr:{app_id}`: POST to `registration_endpoint` with `client_name`, **every** redirect URI (`OAUTH_CALLBACK_URL` + `OAUTH_EXTRA_REDIRECT_URIS`), `grant_types: [authorization_code, refresh_token]`, `response_types: [code]`, `token_endpoint_auth_method: none`. Stored per (app, client id), one current. **Never re-registered automatically**: re-registering orphans the grants made under the old client, and a refresh with a client id that differs from the grant's is `invalid_grant`. If the current client's redirect URIs do not include `OAUTH_CALLBACK_URL`, connecting is refused (`APP_MISCONFIGURED`); `scripts/oauth_client.py register` is the deliberate way to add a client. No `registration_endpoint`: the same two env vars as a `manual` client, else `APP_MISCONFIGURED` | DB |
+| `token_client.py` (`TokenClient`) | Form-encoded POST; `Accept: application/json`; `grant_type` and `resource` (RFC 8707, unless `connector.yaml` says `auth.send_resource: false`) for discovery apps; no client secret unless registration returned one. Errors: `invalid_grant` -> `RefreshRejected` (final), `invalid_client` -> `ClientRejected` (client broken), `temporarily_unavailable`, 5xx, timeouts -> `AppUnavailable`, 429 -> `AppRateLimited`. Revoke goes to the connector's `revoke.kind` strategy (`connectors/revoke_kinds.py`): `github_grant` = `DELETE <revoke.url>` with `{client_id}` filled in (basic auth, body `{"access_token": …}`; 204, 404 and 422 mean done); `rfc7009` = `POST revocation_endpoint` when the app publishes one; `none` (Notion documents no revocation endpoint) queues no revoke job and the UI tells the user to remove GranthanAI in the app | — |
+| `account_info.py` | Picks the connector's `account.from` source (`connectors/account_sources.py`). `http_get`: `GET account.url` with the bearer token, `account.label` and `account.ref` name fields of the answer (GitHub: `login`, `id`). `token_response`: fields of the token response (Notion: `workspace_name`, else "<name> workspace", and `workspace_id`) | — |
 
 Notion facts the design relies on (Notion's MCP client guide, read 1 Dec 2026; confirm with the live check):
 access tokens last about 8 hours; **every refresh rotates the refresh token**, and a grant keeps the current and the
@@ -1365,7 +1382,7 @@ Liveness `/healthz`, readiness `/readyz` (Postgres, Valkey; Kafka only for the w
 | `DATABASE_URL` / `MIGRATION_DATABASE_URL` | `postgresql+asyncpg://connector_app:…@localhost:5433/connector_db` | Set, not dev |
 | `VALKEY_URL` | `redis://localhost:6379/3` | Set |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Set |
-| `CATALOG_PATH` | `config/catalog.yaml` | — |
+| `CONNECTORS_DIR` | `connectors` | A folder of apps (`CATALOG_PATH` is gone and ignored) |
 | `CONNECTOR_DISABLED_APPS` | empty | — |
 | `CONNECTOR_ENCRYPTION_KEYS` | dev key | Required, not the dev key, 32-byte keys |
 | `GATEWAY_SHARED_SECRET` | dev value | Required, not dev |
@@ -1374,8 +1391,7 @@ Liveness `/healthz`, readiness `/readyz` (Postgres, Valkey; Kafka only for the w
 | `OAUTH_CALLBACK_URL` | empty = `{PUBLIC_BASE_URL}/api/v1/connectors/oauth/callback` | https, not localhost |
 | `OAUTH_EXTRA_REDIRECT_URIS` | empty | — (extra redirect URIs registered with a dynamically registered client) |
 | `FRONTEND_URL` | `http://127.0.0.1:3000` | https |
-| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | empty (GitHub disabled when empty) | Required if GitHub is enabled |
-| `NOTION_CLIENT_ID` / `NOTION_CLIENT_SECRET` | empty (DCR used) | Only if the DCR fallback is chosen |
+| `CONNECTOR_<ID>_CLIENT_ID` / `CONNECTOR_<ID>_CLIENT_SECRET` (the names each `connector.yaml` declares) | empty (an `oauth_static` app is disabled when empty; an `oauth_discovery` app registers itself) | Required for every enabled `oauth_static` connector. The old `<ID>_CLIENT_ID/SECRET` names still work for one more release and log a warning |
 | `BILLING_GRPC_TARGET` / `CONN_BILLING_TOKEN` | `127.0.0.1:50061` / dev | Required |
 | `TOOL_RESULT_MAX_CHARS` | `24000` | — |
 | `MAX_TOOLS_PER_USER` | `12` | — |
@@ -1421,12 +1437,17 @@ Makefile targets mirror billing: `test-fast` (unit + property), `test-file`, `te
 
 ## 19. Adding a new app
 
-1. Check it has a hosted MCP server and what sign-in it uses. If it has neither, plan a `native` adapter.
-2. Add it to `config/catalog.yaml` with `enabled: false`, `allowed_hosts`, the read tools and their `when_to_use`.
-3. Static OAuth: register the app at the provider with the callback `{PUBLIC_BASE_URL}/connectors/oauth/callback`; add `{APP}_CLIENT_ID/SECRET` to settings and the production guard.
-4. Add the account-label rule to `adapters/oauth/account_info.py` and, if needed, the revoke kind.
-5. Add a live test in `tests/live/test_{app}.py`; run it; fix tool names from the real `tools/list`.
-6. Turn on `enabled: true` in dev, then staging, then production. No other repo changes are needed; llm-service picks up the tools automatically.
+Short form: a new folder under `connectors/` plus two env vars. The one-page version with the request flows is `docs/ARCHITECTURE.md`.
+
+1. Check it has a hosted MCP server and what sign-in it uses. If it has neither, plan a `native` adapter (`mcp.adapter: native:<module>:<Class>`).
+2. `cp -r connectors/_template connectors/<id>` and edit `connector.yaml`: `auth` (kind, URLs, scopes), `account`, `revoke`, `mcp` (`url`, `allowed_hosts`) and `tools` with their risk; start with `enabled: false`.
+3. Write `tools.md`: a `## <tool name>` section per tool with `description`, `when_to_use`, `when_not_to_use`, `user_description`.
+4. Static OAuth: register the app at the provider with the callback `{PUBLIC_BASE_URL}/api/v1/connectors/oauth/callback`; put the client in the two env vars the yaml names (`CONNECTOR_<ID>_CLIENT_ID/SECRET` by default) and run `uv run python -m scripts.gen_env_example`. The production guard checks them for every enabled `oauth_static` connector.
+5. Only if the app needs a brand-new kind of sign-in, account lookup, revoke or adapter: one class and one dict entry in `src/connector/connectors/` (`auth_kinds.py`, `account_sources.py`, `revoke_kinds.py`, `adapters.py`). Nothing else changes.
+6. Add a live test in `tests/live/test_{app}.py`; run it; fix tool names from the real `tools/list`.
+7. Turn on `enabled: true` in dev, then staging, then production. No other repo changes are needed; llm-service picks up the tools automatically.
+
+`tests/integration/test_add_connector_by_folder.py` proves the folder-only path: it adds an app `acme` in a temporary folder and runs connect, tools/list, tools/call and disconnect against the fake servers with no code change.
 
 ---
 
@@ -1438,6 +1459,9 @@ The design changes made while building Phases 4 to 10 (from `reports/P4-report.m
 - `oauth_clients` is keyed by `(app_id, client_id)` with `is_current`, `redirect_uris`, `issuer` and `broken_at`; a dynamically registered client (Notion) is registered once and never re-registered automatically (migration `0004`).
 - `connections` store `oauth_client_id` and `first_authorized_at`; a grant is refreshed with the client it was issued to; `proactive_refresh` runs every 5 minutes.
 - The OAuth start routes use a 600 s sealed idempotency response; `OAUTH_CALLBACK_URL` defaults to `{PUBLIC_BASE_URL}/api/v1/connectors/oauth/callback`; Notion has `revoke_kind: none`.
+
+**Connectors as folders (R3)**
+- `config/catalog.yaml` is gone. Each app is `connectors/<id>/connector.yaml` + `tools.md`; sign-in, account lookup, revoke and adapter are strategy kinds named in the yaml and registered in `src/connector/connectors/`. `catalog_version` is a hash of the folders. App client ids and secrets are read from the env names the yaml declares (`CONNECTOR_<ID>_CLIENT_ID/SECRET`); the old names remain as fallbacks for one release. No app is named in `src/` (a test keeps it so).
 
 **Catalogue and MCP**
 - Catalogue versions `2026-12-01-v2`, `v3`, `2026-12-03-v4` and `2026-12-04-v5`: `user_description`, `description`, `icon`, `manage_url`, `mcp_headers`, per-purpose headers (`mcp_write_headers`, sent only for the one approved write call; reads and listing stay read-only) and `forced_args` per write tool.

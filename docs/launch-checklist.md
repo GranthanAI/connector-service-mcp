@@ -8,7 +8,7 @@ This session could not read GitHub Actions (`gh` is not installed), so CI status
 
 - [ ] **GitHub production OAuth app** "GranthanAI Connector" with the production callback
   `https://<api-domain>/api/v1/connectors/oauth/callback`. A GitHub OAuth app has ONE callback, so this is a third app,
-  separate from the dev and tunnel apps. `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` go in the secret store.
+  separate from the dev and tunnel apps. `CONNECTOR_GITHUB_CLIENT_ID` and `CONNECTOR_GITHUB_CLIENT_SECRET` go in the secret store.
   owner: you · repo: github.com + platform secrets
 - [ ] **Notion production registration**, once, after the production URLs are final:
   `uv run python -m scripts.oauth_client register --app notion` (a registered client keeps the redirect URIs it was
@@ -84,7 +84,7 @@ This session could not read GitHub Actions (`gh` is not installed), so CI status
 
 - [ ] **P4 GitHub**: connect, list, disconnect with the real GitHub OAuth app (`scripts/dev_connect.py`, steps in `reports/P4-report.md`).
 - [ ] **P6g real tool names, read AND write**: `tests/live/test_list_tools_live.py` prints what GitHub and Notion offer; fix the
-  placeholder names and the `summary_template` paths in `config/catalog.yaml` (bump the version).
+  placeholder names and the `summary_template` paths in `connectors/*/connector.yaml` and `tools.md` (the catalogue version follows by itself).
 - [ ] **P5 Notion**: connect, refresh, reconnect, disconnect (`reports/P5-report.md`).
 - [ ] **P9 approve, deny, expire**: the curl steps in `reports/P9-report.md` (GitHub issue in a throwaway repo, Notion page,
   `allow_async` false).

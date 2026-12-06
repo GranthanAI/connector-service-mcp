@@ -1,7 +1,7 @@
 # connector-service
 
 GranthanAI's MCP gateway. It holds users' OAuth tokens for other apps (GitHub, Notion) and makes MCP tool calls on
-behalf of llm-service. Design: [docs/hld.md](docs/hld.md) and [docs/lld.md](docs/lld.md). Build plan: [PHASES.md](PHASES.md).
+behalf of llm-service. Where things are: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (one page: folder map, the three request flows, add an app in 5 steps). Design: [docs/hld.md](docs/hld.md) and [docs/lld.md](docs/lld.md). Build plan: [PHASES.md](PHASES.md).
 Rules for agents: [AGENTS.md](AGENTS.md).
 
 Status: Phase 0 (skeleton and tooling). The service boots and answers health checks; it has no business logic yet.
@@ -96,6 +96,21 @@ adapters implement the ports; wiring.py is the only place that knows which adapt
 - **Kafka**: consumes `user.deleted`; produces `connector.connected`, `.disconnected`, `.needs_reauth`, `.tool.called`,
   `.action.decided` and `connector.dlq`.
 
+## Adding an app
+
+An app is one folder under `connectors/` plus two env vars; no Python changes.
+
+```
+cp -r connectors/_template connectors/<id>      # edit connector.yaml and tools.md (comments say what each field does)
+uv run python -m scripts.gen_env_example         # lists the app's two OAuth env vars in .env.example
+# set CONNECTOR_<ID>_CLIENT_ID / CONNECTOR_<ID>_CLIENT_SECRET, then restart connector-service
+```
+
+A mistake in the folder stops the start with a message that names the file and the field. A brand-new kind of sign-in,
+account lookup, revoke or adapter is one class and one dict entry in `src/connector/connectors/`. Details:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The old env names (`GITHUB_CLIENT_ID`, `NOTION_CLIENT_ID`, ...) still work for
+one more release and log a warning at start.
+
 ## Running through the ngrok tunnel
 
 The frontend has a tunnel mode (`npm run dev:tunnel` and `npm run tunnel` in granthan-frontend): the browser uses
@@ -108,7 +123,7 @@ warning if Notion's registered client lacks one of the redirect URIs. `local` an
 other two sets. It prints URLs only and changes nothing: copy the lines into `.env` yourself.
 
 - **A GitHub OAuth app has one callback.** Local, tunnel and production each need their own GitHub app; swap
-  `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `OAUTH_CALLBACK_URL` together.
+  `CONNECTOR_GITHUB_CLIENT_ID`, `CONNECTOR_GITHUB_CLIENT_SECRET` and `OAUTH_CALLBACK_URL` together.
 - **Decide the ngrok domain before registering Notion.** A registered client keeps the redirect URIs it was registered with;
   adding one later means registering a new client (old connections keep the old one). `oauth_env local --tunnel-domain <d>`
   lists every URL to register once.
@@ -133,7 +148,7 @@ What the platform has to provide:
 | billing-service | `BILLING_GRPC_TARGET` and a token listed in billing's `SERVICE_TOKEN_KEYS` as `CONN_BILLING_TOKEN` |
 | api-gateway | The route `/api/v1/connectors/*` to `connector-api:8011/connectors/v1/*`, **including the public OAuth callback** (no session; the service trusts only its one-time `state`) |
 | llm-service | `CONNECTOR_SERVICE_TOKEN` = the `llm:` entry of `INTERNAL_SERVICE_TOKENS` |
-| Secrets in `connector.env` | `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `VALKEY_URL`, `KAFKA_BOOTSTRAP_SERVERS`, `CONNECTOR_ENCRYPTION_KEYS` (see `docs/runbook.md` to rotate), `GATEWAY_SHARED_SECRET`, `INTERNAL_SERVICE_TOKENS`, `CONN_BILLING_TOKEN`, `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`, `PUBLIC_BASE_URL`, `FRONTEND_URL`, `OAUTH_CALLBACK_URL` (and `OAUTH_EXTRA_REDIRECT_URIS`), `ENV=prod`, optionally `SENTRY_DSN` |
+| Secrets in `connector.env` | `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `VALKEY_URL`, `KAFKA_BOOTSTRAP_SERVERS`, `CONNECTOR_ENCRYPTION_KEYS` (see `docs/runbook.md` to rotate), `GATEWAY_SHARED_SECRET`, `INTERNAL_SERVICE_TOKENS`, `CONN_BILLING_TOKEN`, `CONNECTOR_GITHUB_CLIENT_ID` / `CONNECTOR_GITHUB_CLIENT_SECRET` (one pair per `oauth_static` connector, named in its `connector.yaml`), `PUBLIC_BASE_URL`, `FRONTEND_URL`, `OAUTH_CALLBACK_URL` (and `OAUTH_EXTRA_REDIRECT_URIS`), `ENV=prod`, optionally `SENTRY_DSN` |
 | GitHub OAuth app | One **per environment**, with the callback `{PUBLIC_BASE_URL}/api/v1/connectors/oauth/callback` |
 | Notion | No app to create: the service registers itself once (dynamic client registration). Run `uv run python -m scripts.oauth_client register --app notion` once per environment, and again when a redirect URI changes (`docs/runbook.md`) |
 
