@@ -10,8 +10,8 @@ from datetime import datetime
 
 import structlog
 
-from connector.domain.tokens import TokenSet
 from connector.jobs.handlers import JobContext, job_handler
+from connector.oauth.domain.tokens import TokenSet
 from connector.platform.aad import aad_job_payload
 from connector.platform.errors import AppMisconfigured
 

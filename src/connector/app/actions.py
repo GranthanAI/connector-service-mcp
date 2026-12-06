@@ -30,8 +30,8 @@ from connector.domain.actions import (
     render_summary,
 )
 from connector.domain.connection import ConnStatus
-from connector.domain.oauth import host_allowed
 from connector.domain.results import flatten_content, truncate_text
+from connector.oauth.domain.oauth import host_allowed
 from connector.platform import events
 from connector.platform.aad import aad_action_args, aad_action_result
 from connector.platform.calendar import IST, ist_day, seconds_until_ist_midnight

@@ -6,11 +6,16 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
 from connector.app.deleted_users import DeletedUsers
 from connector.connectors.loader import load_catalog
 from connector.domain.connection import ConnStatus
-from connector.domain.oauth import OAuthState, PkcePair
+from connector.oauth.domain.oauth import OAuthState, PkcePair
+from connector.oauth.use_cases.connect import (
+    CompleteConnect,
+    ConnectDeps,
+    StartConnect,
+    StartReconnect,
+)
 from connector.platform.aad import aad_credentials, aad_job_payload
 from connector.platform.context import RequestContext
 from connector.platform.errors import (

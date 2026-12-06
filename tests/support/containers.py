@@ -7,11 +7,6 @@ from pathlib import Path
 
 from connector.adapters.mcp.remote_adapter import RemoteMcpAdapter
 from connector.adapters.mcp.session_factory import PerCallSessionFactory
-from connector.adapters.oauth.account_info import AccountInfoRouter
-from connector.adapters.oauth.client_store import EnvClientResolver
-from connector.adapters.oauth.discovery import OAuthMetadataDiscovery
-from connector.adapters.oauth.registration import ClientResolver
-from connector.adapters.oauth.token_client import TokenClient
 from connector.adapters.resilience.guard import ResilienceGuard
 from connector.app.actions import (
     ActionViews,
@@ -24,17 +19,27 @@ from connector.app.actions import (
     WriteCounter,
     WriteCountStore,
 )
-from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
 from connector.app.connections import Disconnect, ListConnections
 from connector.app.deleted_users import DeletedUsers
 from connector.app.purge import PurgeUser
-from connector.app.token_service import TokenService
 from connector.app.tool_service import CallTool, ListUserTools, ToolFetcher
 from connector.connectors.domain import Catalog
 from connector.connectors.loader import load_catalog
 from connector.connectors.registry import build_registry
 from connector.connectors.use_cases import ListApps
 from connector.jobs.handlers import JobDeps
+from connector.oauth.adapters.account_info import AccountInfoRouter
+from connector.oauth.adapters.client_store import EnvClientResolver
+from connector.oauth.adapters.discovery import OAuthMetadataDiscovery
+from connector.oauth.adapters.registration import ClientResolver
+from connector.oauth.adapters.token_client import TokenClient
+from connector.oauth.use_cases.connect import (
+    CompleteConnect,
+    ConnectDeps,
+    StartConnect,
+    StartReconnect,
+)
+from connector.oauth.use_cases.token_service import TokenService
 from connector.platform.crypto.rekey import ReencryptOldKeys
 from connector.platform.http.outbound import OutboundHttp
 from connector.platform.kafka.producer import KafkaProducer

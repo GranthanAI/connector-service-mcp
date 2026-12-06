@@ -20,7 +20,7 @@ import httpx
 import structlog
 
 from connector.connectors.domain import AppSpec
-from connector.domain.oauth import host_allowed
+from connector.oauth.domain.oauth import host_allowed
 from connector.platform.errors import AppMisconfigured, AppUnavailable, CallTimeout
 
 log = structlog.get_logger("connector.outbound")

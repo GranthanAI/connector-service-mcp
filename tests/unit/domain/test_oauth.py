@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from connector.domain.oauth import (
+from connector.oauth.domain.oauth import (
     DEFAULT_RETURN_TO,
     OAuthState,
     PkcePair,

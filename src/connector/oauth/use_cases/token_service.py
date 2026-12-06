@@ -20,7 +20,7 @@ import structlog
 
 from connector.connectors.domain import Catalog
 from connector.domain.connection import ConnStatus
-from connector.domain.tokens import TokenSet, merge_refresh, needs_refresh
+from connector.oauth.domain.tokens import TokenSet, merge_refresh, needs_refresh
 from connector.platform import events
 from connector.platform.aad import aad_credentials
 from connector.platform.errors import (

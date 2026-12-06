@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from connector.domain.tokens import TokenSet, merge_refresh, needs_refresh
+from connector.oauth.domain.tokens import TokenSet, merge_refresh, needs_refresh
 
 NOW = datetime(2026, 11, 30, 12, tzinfo=UTC)
 

@@ -18,7 +18,7 @@ from uuid import UUID
 
 from connector.connectors.domain import AppSpec
 from connector.domain.connection import ConnStatus
-from connector.domain.tokens import TokenSet
+from connector.oauth.domain.tokens import TokenSet
 from connector.platform.errors import (
     AlreadyConnected,
     AppNotSupported,

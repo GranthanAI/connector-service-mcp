@@ -19,8 +19,8 @@ from typing import Any
 
 import structlog
 
-from connector.adapters.oauth.client_store import EnvClientResolver
 from connector.connectors.domain import AppSpec
+from connector.oauth.adapters.client_store import EnvClientResolver
 from connector.platform.aad import aad_oauth_client
 from connector.platform.errors import AppMisconfigured, AppUnavailable
 from connector.platform.http.outbound import OutboundHttp

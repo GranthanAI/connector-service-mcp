@@ -423,7 +423,7 @@ class Catalog:
 
 `Connection.transition(event: ConnEvent, now: datetime) -> Connection` raises `InvalidTransition` for anything not drawn. A property test walks random event sequences and checks two things: `REVOKED` is terminal, and `needs_reauth_since` is set only when the status is `NEEDS_REAUTH`.
 
-### 4.3 Tokens (`domain/tokens.py`)
+### 4.3 Tokens (`oauth/domain/tokens.py`)
 
 ```python
 @dataclass(frozen=True)
@@ -439,7 +439,7 @@ def merge_refresh(old: TokenSet, response: TokenSet) -> TokenSet   # keep old re
 
 `TokenSet.__repr__` returns `TokenSet(***)` so tokens never end up in a log or a traceback.
 
-### 4.4 OAuth helpers (`domain/oauth.py`)
+### 4.4 OAuth helpers (`oauth/domain/oauth.py`)
 
 - `PkcePair.new() -> PkcePair`: 64-byte `secrets.token_urlsafe` verifier; S256 challenge via `hashlib`.
 - `OAuthState.new() -> (raw: str, digest: str)`: 32 random bytes; only the SHA-256 digest is used as the storage key.
@@ -764,7 +764,7 @@ Frozen dataclasses: `ConnectionRecord`, `CredentialRecord` (sealed blobs, not pl
 
 Each section lists the signature, the steps in order, and what is locked or written.
 
-#### `StartConnect` (`app/connect.py`)
+#### `StartConnect` (`oauth/use_cases/connect.py`)
 
 ```python
 async def __call__(self, ctx: RequestContext, app_id: str, return_to: str | None) -> AuthorizeUrl
@@ -795,7 +795,7 @@ async def __call__(self, raw_state: str, code: str | None, error: str | None) ->
 6. Fire-and-forget warm-up: `list_tools` for this connection (errors only logged).
 7. Return `{FRONTEND_URL}{safe_return_to(payload.return_to)}?connected={app_id}`. On any `ConnectorError` the API layer redirects with `?error={code}` instead.
 
-#### `TokenService.get_fresh_token` (`app/token_service.py`)
+#### `TokenService.get_fresh_token` (`oauth/use_cases/token_service.py`)
 
 ```python
 async def get_fresh_token(self, conn: ConnectionRecord, *, force: bool = False) -> TokenSet
@@ -899,7 +899,7 @@ class OutboundHttp:
 - A response hook rejects redirects to other hosts. `User-Agent: GranthanAI-Connector/<version>`.
 - Never logs request or response bodies. Logs only method, host, path template, status and duration.
 
-### 6.4 OAuth (`adapters/oauth/`)
+### 6.4 OAuth (`oauth/adapters/`)
 
 | File | Does | Cache |
 | --- | --- | --- |

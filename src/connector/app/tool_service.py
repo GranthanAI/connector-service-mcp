@@ -22,12 +22,12 @@ import structlog
 from connector.app.actions import CallToolConfirm, CreatePendingAction, WriteCounter
 from connector.app.convert import domain_connection
 from connector.app.deleted_users import DeletedUsers
-from connector.app.token_service import TokenService
 from connector.connectors.domain import AppSpec, Catalog, Risk
 from connector.domain.connection import ConnStatus
 from connector.domain.policy import Decision, decide_call
 from connector.domain.results import flatten_content, truncate_text
 from connector.domain.schemas import trim_schema, validate_args
+from connector.oauth.use_cases.token_service import TokenService
 from connector.platform.calendar import seconds_until_ist_midnight
 from connector.platform.errors import (
     AppAuthError,

@@ -7,7 +7,7 @@ only picks the source by that name.
 from collections.abc import Mapping
 
 from connector.connectors.domain import AppSpec
-from connector.domain.tokens import TokenSet
+from connector.oauth.domain.tokens import TokenSet
 from connector.platform.errors import AppMisconfigured
 from connector.platform.ports import AccountInfo
 from connector.platform.records import AccountLabel

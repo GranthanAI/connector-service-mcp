@@ -23,9 +23,9 @@ from typing import Any
 
 import structlog
 
-from connector.adapters.oauth.responses import json_dict, raise_unavailable_or_limited
 from connector.connectors.domain import AppSpec
-from connector.domain.tokens import TokenSet
+from connector.oauth.adapters.responses import json_dict, raise_unavailable_or_limited
+from connector.oauth.domain.tokens import TokenSet
 from connector.platform.errors import (
     AppMisconfigured,
     AppUnavailable,

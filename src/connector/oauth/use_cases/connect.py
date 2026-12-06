@@ -15,11 +15,11 @@ from uuid import UUID
 import structlog
 
 from connector.app.deleted_users import DeletedUsers
-from connector.app.revoke_queue import queue_revoke
 from connector.connectors.domain import AppSpec, Catalog
 from connector.domain.connection import Connection, ConnEvent, ConnStatus
-from connector.domain.oauth import DEFAULT_RETURN_TO, OAuthState, PkcePair, safe_return_to
-from connector.domain.tokens import TokenSet
+from connector.oauth.domain.oauth import DEFAULT_RETURN_TO, OAuthState, PkcePair, safe_return_to
+from connector.oauth.domain.tokens import TokenSet
+from connector.oauth.use_cases.revoke_queue import queue_revoke
 from connector.platform import events
 from connector.platform.aad import aad_credentials
 from connector.platform.context import RequestContext

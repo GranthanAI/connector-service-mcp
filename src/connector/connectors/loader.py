@@ -25,7 +25,7 @@ from connector.connectors.manifest import (
     default_env_names,
     read_connectors,
 )
-from connector.domain.oauth import host_allowed
+from connector.oauth.domain.oauth import host_allowed
 from connector.platform.errors import CatalogError
 
 DEFAULT_SCHEMA = Path(__file__).resolve().parents[3] / "connectors" / "connector.schema.json"

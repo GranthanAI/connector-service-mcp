@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from connector.adapters.oauth.registration import ClientResolver
+from connector.oauth.adapters.registration import ClientResolver
 from connector.platform.db import tables
 from connector.platform.errors import NeedsReauth
 from tests.support import infra

@@ -5,7 +5,7 @@ import json
 from datetime import datetime
 from uuid import UUID
 
-from connector.domain.tokens import TokenSet
+from connector.oauth.domain.tokens import TokenSet
 from connector.platform.aad import aad_job_payload
 from connector.platform.ports import SecretCipher, UnitOfWork
 

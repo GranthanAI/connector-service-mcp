@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 import structlog
 
 from connector.connectors.domain import AppSpec
-from connector.domain.oauth import parse_www_authenticate
+from connector.oauth.domain.oauth import parse_www_authenticate
 from connector.platform.errors import AppMisconfigured, AppUnavailable, CallTimeout
 from connector.platform.records import AuthServerMeta
 

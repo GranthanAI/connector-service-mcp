@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import structlog
 
 from connector.connectors.domain import AppSpec
-from connector.domain.tokens import TokenSet
+from connector.oauth.domain.tokens import TokenSet
 from connector.platform.errors import ConnectorError
 from connector.platform.records import AccountLabel
 

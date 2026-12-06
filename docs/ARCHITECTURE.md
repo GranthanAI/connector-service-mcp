@@ -28,8 +28,8 @@ adapters never import api or jobs; api reaches adapters only through `platform/w
 | The app registry | `connectors/` (the data) and `src/connector/connectors/` (the code that reads it). |
 | The MCP client | `src/connector/adapters/mcp/` (`remote_adapter.py`, `session_factory.py`, `mapping.py`). |
 | Tool list and tool call | `src/connector/app/tool_service.py` (`ListUserTools`, `CallTool`), called from `src/connector/api/internal/tools.py`. |
-| Sign-in | `src/connector/adapters/oauth/` (discovery, registration, token client) and `src/connector/app/connect.py` (`StartConnect`, `CompleteConnect`); the routes are `src/connector/api/public/connect.py` and `oauth_callback.py`. |
-| Refreshing tokens | `src/connector/app/token_service.py`, with the job `src/connector/jobs/handlers/proactive_refresh.py`. |
+| Sign-in | `src/connector/oauth/adapters/` (discovery, registration, token client) and `src/connector/oauth/use_cases/connect.py` (`StartConnect`, `CompleteConnect`); the routes are `src/connector/api/public/connect.py` and `oauth_callback.py`. |
+| Refreshing tokens | `src/connector/oauth/use_cases/token_service.py`, with the job `src/connector/jobs/handlers/proactive_refresh.py`. |
 | Disconnect and revoke | `src/connector/app/connections.py`, then the job `src/connector/jobs/handlers/revoke.py` calls the connector's revoke strategy. |
 | Approvals of write tools | `src/connector/app/actions.py`, routes in `src/connector/api/public/actions.py`. |
 | Settings and the production guard | `src/connector/platform/settings.py`. |
@@ -41,12 +41,12 @@ adapters never import api or jobs; api reaches adapters only through `platform/w
 
 ```
 frontend -> gateway -> POST /connectors/v1/apps/{id}/connect      api/public/connect.py
-   StartConnect (app/connect.py): plan limit, rate limit
+   StartConnect (oauth/use_cases/connect.py): plan limit, rate limit
      -> auth kind .discover(app)      endpoints from connector.yaml, or from the server's OAuth metadata
      -> client: env vars (oauth_static) or registered once and stored (oauth_discovery)
      <- authorize URL with PKCE + a one-time state kept in Valkey
 browser -> the app's consent page -> GET /connectors/oauth/callback           api/public/oauth_callback.py
-   CompleteConnect (app/connect.py): state check -> TokenClient.exchange
+   CompleteConnect (oauth/use_cases/connect.py): state check -> TokenClient.exchange
      -> account source (http_get | token_response) gives the label
      -> tokens sealed in Postgres, event connector.connected through the outbox
      -> browser is sent back to the frontend; the user's tool list is warmed in the background

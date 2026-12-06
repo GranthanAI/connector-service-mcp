@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from connector.api.app_factory import create_app
 from connector.connectors.domain import AppSpec, Catalog, Risk, ToolSpec
 from connector.domain.connection import ConnStatus
-from connector.domain.tokens import TokenSet
+from connector.oauth.domain.tokens import TokenSet
 from connector.platform.aad import aad_credentials
 from connector.platform.db.uow import SqlUnitOfWork
 from connector.platform.limits import PlanLimits

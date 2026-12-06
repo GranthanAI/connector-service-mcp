@@ -14,7 +14,7 @@ import argparse
 import asyncio
 import sys
 
-from connector.adapters.oauth.registration import ClientResolver
+from connector.oauth.adapters.registration import ClientResolver
 from connector.platform.settings import get_settings
 from connector.platform.wiring import build_container
 

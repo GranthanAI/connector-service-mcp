@@ -8,9 +8,9 @@ from uuid import UUID, uuid4
 import pytest
 import structlog
 
-from connector.app.token_service import TokenService
 from connector.connectors.loader import load_catalog
 from connector.domain.connection import ConnStatus
+from connector.oauth.use_cases.token_service import TokenService
 from connector.platform.aad import aad_credentials
 from connector.platform.errors import (
     AppRateLimited,
@@ -153,7 +153,7 @@ async def test_force_refreshes_a_valid_token_and_a_response_without_a_refresh_to
     conn = await w.add()
 
     async def refresh(app, client, meta, token):  # type: ignore[no-untyped-def]
-        from connector.domain.tokens import TokenSet
+        from connector.oauth.domain.tokens import TokenSet
 
         return TokenSet("AT-new", None, None, None)
 
