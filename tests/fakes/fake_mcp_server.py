@@ -39,6 +39,8 @@ class FakeMcpServer:
     calls: dict[str, int] = field(default_factory=dict)  # tool name -> times called
     last_args: dict[str, dict[str, Any]] = field(default_factory=dict)
     list_calls: int = 0
+    # A real MCP server that wants OAuth names its protected-resource metadata in the 401 (RFC 9728); set to do the same.
+    resource_metadata_url: str | None = None
     port: int = 0
     _server: uvicorn.Server | None = None
     _task: "asyncio.Task[None] | None" = None
@@ -142,9 +144,14 @@ class FakeMcpServer:
                 )
                 return
             if headers.get("authorization", "").removeprefix("Bearer ") not in outer.tokens:
-                await Response(
-                    status_code=401, headers={"WWW-Authenticate": 'Bearer error="invalid_token"'}
-                )(scope, receive, send)
+                challenge = (
+                    f'Bearer realm="OAuth", resource_metadata="{outer.resource_metadata_url}"'
+                    if outer.resource_metadata_url
+                    else 'Bearer error="invalid_token"'
+                )
+                await Response(status_code=401, headers={"WWW-Authenticate": challenge})(
+                    scope, receive, send
+                )
                 return
             await inner(scope, receive, send)
 
