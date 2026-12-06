@@ -18,14 +18,14 @@ from connector.app.actions import (
     StuckActions,
     WriteCounter,
 )
-from connector.app.catalog_service import ListApps
 from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
 from connector.app.connections import Disconnect, ListConnections
 from connector.app.deleted_users import DeletedUsers
 from connector.app.purge import PurgeUser
 from connector.app.token_service import TokenService
 from connector.app.tool_service import CallTool, ListUserTools, ToolFetcher
-from connector.domain.catalog import Catalog
+from connector.connectors.domain import Catalog
+from connector.connectors.use_cases import ListApps
 from connector.jobs.handlers import JobDeps
 from connector.platform.clock import SystemClock
 from connector.platform.crypto.rekey import ReencryptOldKeys

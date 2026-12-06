@@ -1,6 +1,6 @@
 import pytest
 
-from connector.domain.catalog import AppSpec, Catalog, Risk, ToolSpec
+from connector.connectors.domain import AppSpec, Catalog, Risk, ToolSpec
 from connector.domain.tool_names import NAME_RE, ToolNameError, expose_name
 from connector.platform.errors import AppNotSupported, CatalogError, ToolNotAllowed
 

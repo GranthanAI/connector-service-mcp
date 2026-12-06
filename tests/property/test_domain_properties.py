@@ -4,7 +4,7 @@ from uuid import UUID
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from connector.domain.catalog import AppSpec, Catalog, Risk, ToolSpec
+from connector.connectors.domain import AppSpec, Catalog, Risk, ToolSpec
 from connector.domain.connection import Connection, ConnEvent, ConnStatus
 from connector.domain.oauth import host_allowed
 from connector.domain.results import truncate_text

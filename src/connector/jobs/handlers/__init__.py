@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from connector.app.actions import ExpireActions, StuckActions
 from connector.app.purge import PurgeUser
 from connector.app.token_service import TokenService
-from connector.domain.catalog import Catalog
+from connector.connectors.domain import Catalog
 from connector.platform.crypto.rekey import ReencryptOldKeys
 from connector.platform.ports import (
     Clock,

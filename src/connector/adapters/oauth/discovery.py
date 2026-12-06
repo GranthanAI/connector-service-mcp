@@ -7,7 +7,7 @@ kind, caches a fetched result for 1 h, and hands the kind's authorize-URL parame
 
 from collections.abc import Mapping
 
-from connector.domain.catalog import AppSpec
+from connector.connectors.domain import AppSpec
 from connector.platform.errors import AppMisconfigured
 from connector.platform.ports import AuthStrategy, OAuthMetaCache
 from connector.platform.records import AuthServerMeta

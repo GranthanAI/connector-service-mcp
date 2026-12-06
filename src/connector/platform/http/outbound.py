@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 import httpx
 import structlog
 
-from connector.domain.catalog import AppSpec
+from connector.connectors.domain import AppSpec
 from connector.domain.oauth import host_allowed
 from connector.platform.errors import AppMisconfigured, AppUnavailable, CallTimeout
 

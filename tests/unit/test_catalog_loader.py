@@ -9,9 +9,9 @@ from typing import Any
 import pytest
 import yaml
 
+from connector.connectors.domain import Risk
 from connector.connectors.loader import load_catalog
 from connector.connectors.manifest import catalog_hash, parse_tools_md
-from connector.domain.catalog import Risk
 from connector.platform.errors import CatalogError
 
 ROOT = Path(__file__).resolve().parents[2]

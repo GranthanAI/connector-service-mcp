@@ -16,7 +16,7 @@ from types import TracebackType
 from typing import Any, Self
 from uuid import UUID
 
-from connector.domain.catalog import AppSpec
+from connector.connectors.domain import AppSpec
 from connector.domain.connection import ConnStatus
 from connector.domain.tokens import TokenSet
 from connector.platform.errors import (

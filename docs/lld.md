@@ -351,7 +351,7 @@ connector-service/
 
 Pure functions and immutable dataclasses; no I/O, no clock (time comes in as a parameter).
 
-### 4.1 Catalogue types (`domain/catalog.py`)
+### 4.1 Catalogue types (`connectors/domain.py`)
 
 ```python
 class Risk(StrEnum):

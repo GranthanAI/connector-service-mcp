@@ -11,7 +11,7 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from connector.api.app_factory import create_app
-from connector.domain.catalog import AppSpec, Catalog, Risk, ToolSpec
+from connector.connectors.domain import AppSpec, Catalog, Risk, ToolSpec
 from connector.domain.connection import ConnStatus
 from connector.domain.tokens import TokenSet
 from connector.platform.aad import aad_credentials

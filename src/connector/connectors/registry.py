@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from connector.connectors import account_sources, adapters, auth_kinds, revoke_kinds
-from connector.domain.catalog import Catalog
+from connector.connectors.domain import Catalog
 from connector.platform.http.outbound import OutboundHttp
 from connector.platform.ports import AccountInfo, AuthStrategy, ConnectorAdapter, RevokeStrategy
 

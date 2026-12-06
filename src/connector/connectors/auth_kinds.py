@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 import structlog
 
-from connector.domain.catalog import AppSpec
+from connector.connectors.domain import AppSpec
 from connector.domain.oauth import parse_www_authenticate
 from connector.platform.errors import AppMisconfigured, AppUnavailable, CallTimeout
 from connector.platform.records import AuthServerMeta

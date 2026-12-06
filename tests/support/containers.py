@@ -24,16 +24,16 @@ from connector.app.actions import (
     WriteCounter,
     WriteCountStore,
 )
-from connector.app.catalog_service import ListApps
 from connector.app.connect import CompleteConnect, ConnectDeps, StartConnect, StartReconnect
 from connector.app.connections import Disconnect, ListConnections
 from connector.app.deleted_users import DeletedUsers
 from connector.app.purge import PurgeUser
 from connector.app.token_service import TokenService
 from connector.app.tool_service import CallTool, ListUserTools, ToolFetcher
+from connector.connectors.domain import Catalog
 from connector.connectors.loader import load_catalog
 from connector.connectors.registry import build_registry
-from connector.domain.catalog import Catalog
+from connector.connectors.use_cases import ListApps
 from connector.jobs.handlers import JobDeps
 from connector.platform.crypto.rekey import ReencryptOldKeys
 from connector.platform.http.outbound import OutboundHttp

@@ -21,6 +21,7 @@ from uuid import UUID
 import structlog
 
 from connector.app.deleted_users import DeletedUsers
+from connector.connectors.domain import AppSpec, Catalog, Risk, ToolSpec
 from connector.domain.actions import (
     ACTION_TTL,
     ActionEvent,
@@ -28,7 +29,6 @@ from connector.domain.actions import (
     PendingAction,
     render_summary,
 )
-from connector.domain.catalog import AppSpec, Catalog, Risk, ToolSpec
 from connector.domain.connection import ConnStatus
 from connector.domain.oauth import host_allowed
 from connector.domain.results import flatten_content, truncate_text

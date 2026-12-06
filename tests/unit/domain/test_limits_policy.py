@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from connector.domain.catalog import Risk, ToolSpec
+from connector.connectors.domain import Risk, ToolSpec
 from connector.domain.connection import Connection, ConnEvent
 from connector.domain.policy import Decision, decide_call
 from connector.platform.ids import ConnectionId, UserId

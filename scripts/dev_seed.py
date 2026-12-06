@@ -15,7 +15,7 @@ import sys
 import uuid
 from datetime import timedelta
 
-from connector.domain.catalog import revokes_at_app
+from connector.connectors.domain import revokes_at_app
 from connector.domain.connection import ConnStatus
 from connector.platform.aad import aad_credentials
 from connector.platform.records import ConnectionRecord, CredentialRecord, ToolCallRecord

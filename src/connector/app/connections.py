@@ -9,7 +9,7 @@ import structlog
 
 from connector.app.deleted_users import DeletedUsers
 from connector.app.revoke_queue import queue_revoke
-from connector.domain.catalog import Catalog, revokes_at_app
+from connector.connectors.domain import Catalog, revokes_at_app
 from connector.domain.connection import Connection, ConnEvent, ConnStatus
 from connector.domain.tokens import TokenSet
 from connector.platform import events

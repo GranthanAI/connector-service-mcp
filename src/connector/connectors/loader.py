@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from jsonschema import Draft202012Validator
 
 from connector.connectors import account_sources, adapters, auth_kinds, revoke_kinds
+from connector.connectors.domain import AccountSpec, AppSpec, Catalog, Risk, ToolSpec
 from connector.connectors.manifest import (
     TEXT_FIELDS,
     RawConnector,
@@ -24,7 +25,6 @@ from connector.connectors.manifest import (
     default_env_names,
     read_connectors,
 )
-from connector.domain.catalog import AccountSpec, AppSpec, Catalog, Risk, ToolSpec
 from connector.domain.oauth import host_allowed
 from connector.platform.errors import CatalogError
 

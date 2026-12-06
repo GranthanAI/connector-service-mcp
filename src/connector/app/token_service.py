@@ -18,7 +18,7 @@ from uuid import UUID
 
 import structlog
 
-from connector.domain.catalog import Catalog
+from connector.connectors.domain import Catalog
 from connector.domain.connection import ConnStatus
 from connector.domain.tokens import TokenSet, merge_refresh, needs_refresh
 from connector.platform import events

@@ -24,7 +24,7 @@ from typing import Any
 import structlog
 
 from connector.adapters.oauth.responses import json_dict, raise_unavailable_or_limited
-from connector.domain.catalog import AppSpec
+from connector.connectors.domain import AppSpec
 from connector.domain.tokens import TokenSet
 from connector.platform.errors import (
     AppMisconfigured,

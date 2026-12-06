@@ -16,8 +16,8 @@ from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from connector.connectors import auth_kinds
+from connector.connectors.domain import AppSpec
 from connector.connectors.manifest import scan
-from connector.domain.catalog import AppSpec
 
 DEV_DATABASE_URL = "postgresql+asyncpg://postgres:1234@127.0.0.1:5433/connector_db"
 DEV_ENCRYPTION_KEYS = "dev1:ZGV2LW9ubHktY29ubmVjdG9yLWtleS0wMTIzNDU2Nzg="

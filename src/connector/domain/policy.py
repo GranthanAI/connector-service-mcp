@@ -2,7 +2,7 @@
 
 from enum import StrEnum
 
-from connector.domain.catalog import Risk, ToolSpec
+from connector.connectors.domain import Risk, ToolSpec
 from connector.platform.limits import UNLIMITED, PlanLimits, can_write
 
 
